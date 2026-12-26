@@ -51,3 +51,8 @@ export function fromOperation(op: string | undefined): { name: string } {
   const rest = (op ?? "").trim().replace(/^(line|cut|fill)\s*·\s*/i, "").replace(TYPE_WORDS, " ").replace(/\s+/g, " ").trim().replace(/^\((.*)\)$/, "$1");
   return { name: rest ? rest[0].toUpperCase() + rest.slice(1) : "" };
 }
+
+/** LightBurn's minimum power as the power in corners, on lines and offset fills. 0 is taken as not set: files made for
+ *  a laser without it have that, and corners wouldn't burn at all. */
+export const cornerPowerOf = (follows: boolean, min: number, max: number): { cornerPower?: number } =>
+  follows && min > 0 && min < max ? { cornerPower: min } : {};

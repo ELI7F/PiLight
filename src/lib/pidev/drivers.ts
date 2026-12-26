@@ -163,13 +163,13 @@ export interface DriverDescriptor {
 
 /** Fields only some lasers have: shown only where a driver or device lists them (and Z only with a Z axis). Every
  *  other standard field shows on every laser unless a device hides it. */
-export const LASER_FIELDS = ["frequency", "qPulse", "laserSource", "airLevel", "zOffset", "zStep", "wobble"];
+export const LASER_FIELDS = ["frequency", "qPulse", "laserSource", "airLevel", "zOffset", "zStep", "wobble", "cornerPower"];
 
 /** Layer field keys every driver shares (the `Layer` settings in the layer pane). */
 export const STANDARD_FIELDS = [
   "speed", "power", "powerMin", "passes", "interval", "scanAngle", "overscan", "bidir", "dither", "airAssist",
   "airLevel", "zOffset", "zStep", "frequency", "qPulse", "laserSource", "wobble", "crosshatch", "tabs", "overcut",
-  "leadIn", "perforate",
+  "leadIn", "perforate", "cornerPower",
 ];
 
 const n = (min?: number, max?: number, hint?: string): SettingSpec => ({ type: "number", min, max, hint });
@@ -460,7 +460,7 @@ export const DRIVERS: DriverDescriptor[] = [
     },
     connect: { kinds: [["ruida", "Network"], ["serial", "USB"]], links: { usb: "serial", ethernet: "ruida", wifi: "ruida" } },
     layerFields: {
-      default: ["speed", "power", "passes", "interval", "scanAngle", "overscan", "bidir", "dither", "airAssist", "tabs", "overcut", "leadIn", "perforate"],
+      default: ["speed", "power", "passes", "interval", "scanAngle", "overscan", "bidir", "dither", "airAssist", "tabs", "overcut", "leadIn", "perforate", "cornerPower"],
       optional: [],
       limits: { power: { min: 0, max: 100 }, speed: { min: 0.1, max: 2000 } },
     },

@@ -163,6 +163,9 @@ pub struct Layer {
     pub power_max: f64,
     /// percent 0..100 (grayscale images use the min..max range)
     pub power_min: f64,
+    /// percent: the power in corners, where the head slows down, on controllers that change it with the speed (Ruida:
+    /// minimum power, `crate::ruida_job`). None: `power_max` everywhere
+    pub corner_power: Option<f64>,
     pub passes: u32,
     /// line interval for fill/image, mm
     pub interval: f64,
@@ -299,6 +302,7 @@ impl Default for Layer {
             speed: 10.0,
             power_max: 80.0,
             power_min: 0.0,
+            corner_power: None,
             passes: 1,
             interval: 0.1,
             scan_angle: 0.0,

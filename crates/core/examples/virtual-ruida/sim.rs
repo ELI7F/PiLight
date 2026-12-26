@@ -206,7 +206,7 @@ impl Sim {
                         let (what, data) = if s.ran.len() > ran { ("running".to_string(), s.ran.last().unwrap()) } else { (format!("stored {}", s.files.last().unwrap().0), &s.files.last().unwrap().1) };
                         println!("{what}: {} bytes", data.len());
                         match read(data) {
-                            Ok(r) => r.parts.iter().enumerate().for_each(|(i, p)| println!("  part {i}: mode {}, {:.1} mm/s, {:.0} %, air {}, {} moves", p.mode, p.speed, p.power * 100.0, p.air, p.moves.len())),
+                            Ok(r) => r.parts.iter().enumerate().for_each(|(i, p)| println!("  part {i}: mode {}, {:.1} mm/s, {:.0} % ({:.0} % in corners), air {}, {} moves", p.mode, p.speed, p.power * 100.0, p.corner * 100.0, p.air, p.moves.len())),
                             Err(e) => println!("  can't read it: {e}"),
                         }
                     }

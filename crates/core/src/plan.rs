@@ -360,6 +360,7 @@ fn plan_layers(
                             mode: LayerMode::Line,
                             speed: layer.outline_speed,
                             power_max: layer.outline_power,
+                            corner_power: None,
                             tabs: false,
                             perforate: false,
                             overcut: 0.0,

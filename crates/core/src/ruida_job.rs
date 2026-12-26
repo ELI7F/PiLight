@@ -76,6 +76,8 @@ pub(crate) struct Part {
     /// µm/s
     pub speed: i64,
     pub power: f64,
+    /// the power where the head slows down (at most `power`), on a Ruida
+    pub corner: f64,
     pub air: bool,
     /// rows run both ways
     pub two_way: bool,
@@ -96,6 +98,15 @@ pub fn scans(l: &Layer) -> bool {
         && !(l.mode == LayerMode::Fill && l.offset_fill)
         && (l.scan_angle.rem_euclid(90.0) < 1e-6 || 90.0 - l.scan_angle.rem_euclid(90.0) < 1e-6)
         && (l.angle_step.rem_euclid(90.0)).abs() < 1e-6
+}
+
+/// The part of its power a layer keeps in corners, 0..1. Only for shapes the head follows: rows run at one speed.
+fn corner_share(l: &Layer) -> f64 {
+    let follows = l.mode == LayerMode::Line || (l.mode == LayerMode::Fill && l.offset_fill);
+    match l.corner_power {
+        Some(c) if follows && l.power_max > 0.0 && c.is_finite() => (c / l.power_max).clamp(0.0, 1.0),
+        _ => 1.0,
+    }
 }
 
 fn burns(mv: &Mv) -> bool {
@@ -151,6 +162,7 @@ pub(crate) fn parts(job: &Job, m: &Machine, laser: &str) -> Result<Vec<Part>, St
             return Err(format!("Layer '{}' is a grayscale picture, which changes the power as it goes. PiLight can't do that on a {laser} yet: pick a dither instead.", sec.layer.name));
         }
         let air = sec.layer.air_assist;
+        let corner = corner_share(&sec.layer);
         let color = color_bgr(&sec.layer.color);
         let works = work_of(sec, pos);
         let moves = &*sec.moves.list();
@@ -176,7 +188,7 @@ pub(crate) fn parts(job: &Job, m: &Machine, laser: &str) -> Result<Vec<Part>, St
                 }
                 if !cur.as_ref().is_some_and(|c| c.speed == speed && (c.power - mv.power).abs() < 1e-6) {
                     out.extend(cur.take());
-                    cur = Some(Part { work, speed, power: mv.power, air, two_way: sec.layer.bidir, color, moves: Vec::new() });
+                    cur = Some(Part { work, speed, power: mv.power, corner: mv.power * corner, air, two_way: sec.layer.bidir, color, moves: Vec::new() });
                     if out.len() >= MAX_PARTS {
                         return Err(format!("This job changes power or speed more than {MAX_PARTS} times, too many for a {laser} job. Use fewer layers with their own settings."));
                     }
@@ -299,8 +311,9 @@ pub fn commands(job: &Job, m: &Machine) -> Result<Vec<u8>, String> {
     for (i, (p, b)) in parts.iter().zip(&boxes).enumerate() {
         let i = i as u8;
         o.c(&[0xC9, 0x04, i]).c(&num5(p.speed));
-        for code in [0x31, 0x32, 0x41, 0x42] {
-            o.c(&[0xC6, code, i]).c(&power2(p.power));
+        // smallest and largest power, of the first tube and the second
+        for (code, power) in [(0x31, p.corner), (0x32, p.power), (0x41, p.corner), (0x42, p.power)] {
+            o.c(&[0xC6, code, i]).c(&power2(power));
         }
         o.c(&[0xCA, 0x06, i]).c(&num5(p.color as i64));
         o.c(&[0xCA, 0x41, i, 0]);
@@ -331,8 +344,8 @@ pub fn commands(job: &Job, m: &Machine) -> Result<Vec<u8>, String> {
         o.c(&[0xC9, 0x02]).c(&num5(p.speed));
         // laser on / off delays
         o.c(&[0xC6, 0x12]).c(&num5(0)).c(&[0xC6, 0x13]).c(&num5(0));
-        for code in [0x01, 0x02, 0x21, 0x22] {
-            o.c(&[0xC6, code]).c(&power2(p.power));
+        for (code, power) in [(0x01, p.corner), (0x02, p.power), (0x21, p.corner), (0x22, p.power)] {
+            o.c(&[0xC6, code]).c(&power2(power));
         }
         o.c(&[0xCA, 0x03, 0x0F]).c(&[0xCA, 0x10, 0]);
         // each part starts from an absolute position
@@ -384,6 +397,8 @@ pub struct ReadPart {
     pub speed: f64,
     /// 0..1
     pub power: f64,
+    /// 0..1, where the head slows down
+    pub corner: f64,
     /// machine mm, laser on
     pub moves: Vec<(f64, f64, bool)>,
 }
@@ -412,7 +427,7 @@ pub fn read(data: &[u8]) -> Result<Read, String> {
             }
             (0xCA, Some(2)) => {
                 need(3)?;
-                r.parts.push(ReadPart { mode, air: false, speed: 0.0, power: 0.0, moves: Vec::new() });
+                r.parts.push(ReadPart { mode, air: false, speed: 0.0, power: 0.0, corner: 0.0, moves: Vec::new() });
             }
             (0xC9, Some(2)) => {
                 need(7)?;
@@ -420,10 +435,15 @@ pub fn read(data: &[u8]) -> Result<Read, String> {
                     p.speed = mm(read5(&c[2..]));
                 }
             }
-            (0xC6, Some(2)) => {
+            (0xC6, Some(k @ (1 | 2))) => {
                 need(4)?;
                 if let Some(p) = r.parts.last_mut() {
-                    p.power = (((c[2] as u32) << 7) | c[3] as u32) as f64 / 16383.0;
+                    let v = (((c[2] as u32) << 7) | c[3] as u32) as f64 / 16383.0;
+                    if k == 1 {
+                        p.corner = v;
+                    } else {
+                        p.power = v;
+                    }
                 }
             }
             (b @ (0x88..=0x8B | 0xA8..=0xAB), _) => {
@@ -532,6 +552,30 @@ mod tests {
         assert_eq!(r.parts.len(), 2);
         assert!(r.parts.iter().all(|p| !p.moves[0].2), "a part starts with the laser off");
         assert_eq!(r.parts[1].moves, vec![(880.0, 10.0, false), (870.0, 10.0, true), (860.0, 10.0, false), (850.0, 10.0, true)]);
+    }
+
+    #[test]
+    fn corners_get_their_own_power() {
+        let m = laser();
+        let powers = |l: Layer, moves: Vec<Mv>| -> Vec<(i64, i64)> {
+            let c = commands(&job(vec![(l, moves)]), &m).unwrap();
+            // the list at the top, and each part, for both tubes
+            let all = |k, from: usize| split(&c).into_iter().filter(|c| c.starts_with(&[0xC6, k])).map(|c| c[from..].to_vec()).collect::<Vec<_>>();
+            for (list, first, own) in [(0x31, 0x31, 0x01), (0x32, 0x32, 0x02), (0x41, 0x31, 0x21), (0x42, 0x32, 0x22)] {
+                assert_eq!(all(list, 3), all(own, 2));
+                assert_eq!(all(list, 3), all(first, 3));
+            }
+            let pc = |v: f64| (v * 1000.0).round() as i64;
+            read(&c).unwrap().parts.iter().map(|p| (pc(p.corner), pc(p.power))).collect()
+        };
+        let l = |corner_power| Layer { power_max: 60.0, corner_power, ..line() };
+        let cut = || vec![rapid(10.0, 10.0), mv(20.0, 10.0, 0.6, 20.0), mv(20.0, 20.0, 0.3, 20.0)];
+        assert_eq!(powers(l(None), cut()), [(600, 600), (300, 300)], "not set: the same power everywhere");
+        assert_eq!(powers(l(Some(15.0)), cut()), [(150, 600), (75, 300)], "a weaker stretch keeps the proportion");
+        assert_eq!(powers(l(Some(90.0)), cut()), [(600, 600), (300, 300)], "never above the power");
+        // rows run at one speed
+        let rows = vec![rapid(10.0, 10.0), mv(60.0, 10.0, 0.6, 300.0)];
+        assert_eq!(powers(Layer { mode: LayerMode::Fill, scan_angle: 0.0, ..l(Some(15.0)) }, rows), [(600, 600)]);
     }
 
     #[test]

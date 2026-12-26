@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { MATERIALS } from "./materials";
 import type { Dither, Layer, LayerMode, Machine } from "./types";
-import { fromOperation, MODE_CHOICES, modeChoice, modeLabel, type ModeChoice } from "./layerMode";
+import { cornerPowerOf, fromOperation, MODE_CHOICES, modeChoice, modeLabel, type ModeChoice } from "./layerMode";
 import type { MaterialPhoto } from "./materialPhotos";
 import { t } from "./i18n";
 import { isPlasma, plasmaOf, type PlasmaCut } from "./plasma";
@@ -14,7 +14,7 @@ import { defaultSpeedUnit, fmtSpeed, type SpeedUnit, type Units } from "./units"
 export type CutSettings = Omit<Layer, "id" | "name" | "color" | "enabled" | "cut">;
 
 export const SETTING_KEYS: (keyof CutSettings)[] = [
-  "mode", "speed", "powerMax", "powerMin", "passes", "interval", "scanAngle", "dither", "bidir", "overscan", "overscanPct", "overscanAuto",
+  "mode", "speed", "powerMax", "powerMin", "cornerPower", "passes", "interval", "scanAngle", "dither", "bidir", "overscan", "overscanPct", "overscanAuto",
   "airAssist", "airLevel", "frequencyKhz", "pulseNs", "laserSource", "wobble", "wobbleSize", "wobbleStep",
   "tabs", "tabCount", "tabSize", "tabsSkipInner", "crosshatch", "angleStep", "fillIndividually", "zOffset", "zStep", "zEvery", "outline", "outlineSpeed", "outlinePower", "ramp", "rampLength", "rampMin", "dotWidth", "halftoneCell", "halftoneAngle", "kerfOffset", "overcut", "startAtCorners", "cutDirection", "leadIn", "leadOut", "perforate", "perfCut", "perfSkip", "plasma", "blade",
 ];
@@ -84,6 +84,8 @@ export const entryId = () => `m${(seq++).toString(36)}`;
 export function settingsToApply(s: Partial<CutSettings>): Partial<CutSettings> {
   const out: Record<string, unknown> = {};
   for (const k of SETTING_KEYS) if (s[k] !== undefined) out[k] = s[k];
+  // a new power doesn't keep the corner power of the one before
+  if (out.powerMax !== undefined) out.cornerPower = s.cornerPower;
   return out as Partial<CutSettings>;
 }
 
@@ -104,6 +106,7 @@ export function differences(l: Layer, e: MaterialEntry, m?: Machine | null): (ke
     if (k === "kerfOffset") return modeChoice(l) === "cut" && libraryType(e) === "cut" && Math.abs((l.kerfOffset ?? 0) - (e.settings.kerfOffset ?? 0)) > 1e-9;
     if (k === "plasma") return !!e.settings.plasma && Object.entries(plasmaOf(l, m)).some(([x, v]) => v !== plasmaOf(e.settings, m)[x as keyof PlasmaCut]);
     if (k === "blade") return !!e.settings.blade && Object.entries(bladeOf(l)).some(([x, v]) => v !== bladeOf(e.settings)[x as keyof BladeCut]);
+    if (k === "cornerPower") return Math.abs((l.cornerPower ?? l.powerMax) - (e.settings.cornerPower ?? e.settings.powerMax)) > 1e-9 && (l.cornerPower !== undefined || e.settings.cornerPower !== undefined);
     const a = l[k], b = e.settings[k];
     if (b === undefined) return false; // entry saved before this setting existed
     if (typeof b === "boolean") return !!a !== b; // a layer from before the setting existed reads as off
@@ -303,6 +306,7 @@ export function importLightBurn(xml: string, machine: Machine | null): { entries
         frequencyKhz: v["frequency"] ? num("frequency", 30000) / 1000 : 30,
         pulseNs: num("qpulsewidth", 200),
         kerfOffset: mode === "line" ? num("kerf", 0) : 0,
+        ...cornerPowerOf(mode === "line" || type.includes("offset"), num("minpower", 0), num("maxpower", 50)),
       };
       // without a thickness, LightBurn groups settings under a title ("10-14K Yellow", "Golf Ball"): it says what the
       // setting is for, so it's kept in front of the name unless it only names the type

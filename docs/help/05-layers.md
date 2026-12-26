@@ -154,6 +154,15 @@ On a laser whose power can't be set, **Power** is hidden and the layer list show
 If a value is outside what your laser accepts, PiLight sends it at the laser's limit and tells you which settings it
 changed when you press **Start**.
 
+### Min power
+
+**Min power** (%) shows on lasers with a Ruida controller, for **Cut** and **Line** layers and for offset fills. The head
+slows down in corners, so a steady power burns them darker. With a lower **Min power**, the controller turns the power
+down as the head slows, and back up to **Power** at full speed.
+
+It's the same as **Power** until you change it. Lower it a little at a time on scrap: too low, and corners don't cut
+through. Material settings and LightBurn files bring their own.
+
 ### Air assist
 
 Set with the {{layer.air}} fan button on the layer's row (see [Buttons on each row](#buttons-on-each-row)).

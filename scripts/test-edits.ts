@@ -556,6 +556,20 @@ function check(ok: unknown, what: string) {
     const lp = parseLbrn(`<LightBurnProject>${[["Cut", "0.038"], ["Cut", "-0.1"], ["Cut", "0"], ["Scan", "0.05"]].map(([k, v], i) => `<CutSetting type="${k}"><index Value="${i}"/><kerf Value="${v}"/><SubLayer type="Cut" index="1"><kerf Value="0.2"/></SubLayer></CutSetting>`).join("")}</LightBurnProject>`);
     check(lp.layers.map((l) => `${M.modeChoice(l.settings as any)} ${l.settings.kerfOffset ?? 0}`).join() === "cut 0.038,cut -0.1,line 0,fill 0", "LightBurn designs bring their kerf offset, as Cut layers");
     check(lp.layers.every((l) => l.subs[0].cut && l.subs[0].kerfOffset === 0.2), "and so do their sub-layers");
+    // LightBurn's minimum power: the power in corners. 0 (files from lasers without it), one as high as the power, and
+    // rows leave it unset: the same as Power
+    const mins = [["Cut", "20", "60"], ["Cut", "0", "60"], ["Cut", "60", "60"], ["Scan", "20", "60"], ["Offset", "20", "60"]];
+    const cutOf = ([k, lo, hi]: string[], i: number) => `<CutSetting type="${k}"><index Value="${i}"/><minPower Value="${lo}"/><maxPower Value="${hi}"/></CutSetting>`;
+    const cm = importLightBurn(`<LightBurnLibrary><Material name="Ply">${mins.map((c, i) => `<Entry Thickness="3" Desc="Edge">${cutOf(c, i)}</Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
+    const pm = parseLbrn(`<LightBurnProject>${mins.map(cutOf).join("")}</LightBurnProject>`);
+    check(cm.map((e) => e.settings.cornerPower ?? "-").join() === "20,-,-,-,20" && pm.layers.map((l) => l.settings.cornerPower ?? "-").join() === "20,-,-,-,20", "LightBurn's minimum power comes in as the power in corners");
+    A.applyEntry(lay.id, { ...entry, id: "low", settings: { ...entry.settings, powerMax: 60, cornerPower: 20 } } as any);
+    check(now().cornerPower === 20, "a material sets it");
+    A.applyEntry(lay.id, entry);
+    check(now().cornerPower === undefined && !differences(now(), entry).length, "and a material without it takes it off again");
+    S.updateLayer(lay.id, { cornerPower: 10 });
+    check(differences(now(), entry).join() === "cornerPower", "one the setting doesn't have shows as changed");
+    S.updateLayer(lay.id, { cornerPower: undefined });
     const lt = importLightBurn(`<LightBurnLibrary><Material name="Gold">${[["Base", "14K Rose", "Scan"], ["Cut", "10-14K Cut", "Cut"], ["Thin Sheet", "Cut", "Cut"], ["Dark", "General", "Scan"]].map(([d, n, k]) => `<Entry Thickness="-1.0000" Desc="${d}" NoThickTitle="${n}"><CutSetting type="${k}"><speed Value="10"/></CutSetting></Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
     check(lt.map((e) => typeAndName(e)).join("|") === "Fill · 14K Rose, Base|Cut · 10-14K|Cut · Thin Sheet|Fill · Dark", "LightBurn's titles tell settings apart and say which are cuts");
     check(lb.map((e) => libraryType(e)).join() === "cut,line", "LightBurn settings named Cut come in as cuts");

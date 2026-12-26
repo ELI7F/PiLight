@@ -1060,6 +1060,8 @@ for (const name of ["F1 / F1 Ultra", "F2", "F2 Ultra", "F2 Ultra UV"]) {
   ok(g.sourceOutput === 2 && g.sourceHigh === true && g.jobOutput === 3 && g.irScale1 === 89.58 && g.irScale2 === 89.87, "Mecpow X1: which output picks the source, and the fan's");
   ok(g.galvo1.reverse && g.galvo1.scale === 93.97 && !g.galvo2.reverse && g.galvo2.scale === 92.55 && g.maxFreqKhz === 30, "Mecpow X1: its mirrors and frequencies");
   ok(layerFieldsFor(m).has("laserSource"), "Mecpow X1: each layer picks blue or infrared");
+  // (a Ruida turns the power down in corners; the others get one power)
+  ok(!layerFieldsFor(m).has("cornerPower"), "no corner power on a galvo card");
 }
 
 // TopWisdom lasers (a prototype): USB (2026-12-25), or jobs saved as .out files (2026-12-19)

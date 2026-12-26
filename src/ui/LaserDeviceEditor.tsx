@@ -37,7 +37,7 @@ const FIELD_LABEL: Record<string, string> = {
   speed: tr("Speed"), power: tr("Power"), powerMin: tr("Min power"), passes: tr("Passes"), interval: tr("Line interval"), scanAngle: tr("Scan angle"),
   overscan: tr("Overscan"), bidir: tr("Bidirectional fill"), dither: tr("Dithering"), airAssist: tr("Air assist"), airLevel: tr("Air strength"),
   zOffset: tr("Z offset"), zStep: tr("Z step per pass"), frequency: tr("Frequency"), qPulse: tr("Q-pulse"), laserSource: tr("Laser source"),
-  wobble: tr("Wobble"), crosshatch: tr("Crosshatch"), tabs: tr("Tabs"), overcut: tr("Overcut"), leadIn: tr("Lead-in"), perforate: tr("Perforate"),
+  wobble: tr("Wobble"), crosshatch: tr("Crosshatch"), tabs: tr("Tabs"), overcut: tr("Overcut"), leadIn: tr("Lead-in"), perforate: tr("Perforate"), cornerPower: tr("Min power (corners)"),
 };
 
 /** device.json with a dotted path set (undefined removes it; emptied objects go too). */

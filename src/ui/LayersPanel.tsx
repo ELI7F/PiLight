@@ -502,6 +502,14 @@ export function LayersPanel() {
           <div className="grid2">
             <Num label={t("Speed")} unit="mm/s" pick="layer.speed" value={layer.speed} min={Math.max(0.1, rng("speed").min ?? 0)} max={rng("speed").max} step={rng("speed").step ?? 1} onChange={(speed) => up({ speed })} />
             {has("power") && <Num label={t("Power")} unit="%" value={layer.powerMax} min={rng("power").min ?? 0} max={rng("power").max ?? 100} step={rng("power").step ?? 1} onChange={(powerMax) => up({ powerMax })} />}
+            {/* on the right, under Power */}
+            {has("cornerPower") && has("power") && (layer.mode === "line" || (layer.mode === "fill" && layer.offsetFill)) && (
+              <div className="grid-right">
+                <Num label={t("Min power")} unit="%" value={Math.min(layer.cornerPower ?? layer.powerMax, layer.powerMax)} min={0} max={layer.powerMax} step={rng("power").step ?? 1}
+                  onChange={(v) => up({ cornerPower: v < layer.powerMax ? v : undefined })}
+                  hint={t("Power in corners, where the head slows down; it rises to Power at full speed. The same as Power until you change it. Too low, and corners don't cut through")} />
+              </div>
+            )}
             {/* galvos and xTool lasers: the frequency and pulse width come right after speed and power, above DPI
                 (the user, 2026-12-10: they matter most) */}
             {has("frequency") && !(twoSources && layer.laserSource === "diode") && (
@@ -801,7 +809,7 @@ export function LayersPanel() {
 }
 
 const LABELS: Record<string, string> = {
-  mode: t("type"), speed: t("speed"), powerMax: t("power"), powerMin: t("min power"), passes: t("passes"), interval: t("interval"), scanAngle: t("angle"),
+  mode: t("type"), speed: t("speed"), powerMax: t("power"), powerMin: t("min power"), cornerPower: t("min power"), passes: t("passes"), interval: t("interval"), scanAngle: t("angle"),
   dither: t("image mode"), bidir: t("bi-directional"), overscan: t("overscan"), airAssist: t("air"), frequencyKhz: t("frequency"), pulseNs: t("pulse"),
   wobble: t("wobble"), wobbleSize: t("wobble size"), wobbleStep: t("wobble step"),
   tabs: t("tabs"), tabCount: t("tab count"), tabSize: t("tab width"), tabsSkipInner: t("skip inner tabs"), crosshatch: t("crosshatch"),

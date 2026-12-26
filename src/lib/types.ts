@@ -21,6 +21,9 @@ export interface Layer {
   speed: number; // mm/s
   powerMax: number; // %
   powerMin: number; // %
+  /** %: the power in corners, where the head slows down (Ruida's minimum power); unset = the same as powerMax.
+   *  Not `powerMin`: that's the lightest gray's, and 0 on every layer that never set it */
+  cornerPower?: number;
   passes: number;
   interval: number; // mm
   scanAngle: number; // deg
