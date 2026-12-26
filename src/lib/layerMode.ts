@@ -52,6 +52,16 @@ export function fromOperation(op: string | undefined): { name: string } {
   return { name: rest ? rest[0].toUpperCase() + rest.slice(1) : "" };
 }
 
+/** LightBurn's settings for two tubes: which burn, and the powers. One that burns alone gives the layer its powers. */
+export function tubePowersOf(follows: boolean, get: (name: "minPower" | "maxPower" | "minPower2" | "maxPower2", d: number) => number, on: (name: "enableLaser1" | "enableLaser2", d: boolean) => boolean, dMax: number): Pick<Layer, "powerMax" | "powerMin"> & Partial<Pick<Layer, "cornerPower" | "laserSource" | "power2" | "cornerPower2">> {
+  const max = get("maxPower", dMax), min = get("minPower", 0);
+  const first = { powerMax: max, powerMin: min, ...cornerPowerOf(follows, min, max) };
+  if (!on("enableLaser2", false)) return first;
+  const max2 = get("maxPower2", max), min2 = get("minPower2", 0), corner2 = cornerPowerOf(follows, min2, max2).cornerPower;
+  if (!on("enableLaser1", true)) return { powerMax: max2, powerMin: min2, ...cornerPowerOf(follows, min2, max2), laserSource: "2" };
+  return { ...first, laserSource: "both", power2: max2, ...(corner2 !== undefined ? { cornerPower2: corner2 } : {}) };
+}
+
 /** LightBurn's minimum power as the power in corners, on lines and offset fills. 0 is taken as not set: files made for
  *  a laser without it have that, and corners wouldn't burn at all. */
 export const cornerPowerOf = (follows: boolean, min: number, max: number): { cornerPower?: number } =>

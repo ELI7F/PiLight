@@ -563,6 +563,20 @@ function check(ok: unknown, what: string) {
     const cm = importLightBurn(`<LightBurnLibrary><Material name="Ply">${mins.map((c, i) => `<Entry Thickness="3" Desc="Edge">${cutOf(c, i)}</Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
     const pm = parseLbrn(`<LightBurnProject>${mins.map(cutOf).join("")}</LightBurnProject>`);
     check(cm.map((e) => e.settings.cornerPower ?? "-").join() === "20,-,-,-,20" && pm.layers.map((l) => l.settings.cornerPower ?? "-").join() === "20,-,-,-,20", "LightBurn's minimum power comes in as the power in corners");
+    // two tubes: which burn, and the second's powers. One that burns alone gives the layer its powers
+    const tube = (e1: number, e2: number) => `<minPower Value="10"/><maxPower Value="20"/><minPower2 Value="15"/><maxPower2 Value="30"/><enableLaser1 Value="${e1}"/><enableLaser2 Value="${e2}"/>`;
+    const tubes = [[1, 0], [0, 1], [1, 1]].map(([a, b], i) => `<CutSetting type="Cut"><index Value="${i}"/>${tube(a, b)}</CutSetting>`);
+    const said = (s: any) => [s.laserSource || "1", s.cornerPower, s.powerMax, s.cornerPower2 ?? "-", s.power2 ?? "-"].join(" ");
+    const want2 = "1 10 20 - -,2 15 30 - -,both 10 20 15 30";
+    check(parseLbrn(`<LightBurnProject>${tubes.join("")}</LightBurnProject>`).layers.map((l) => said(l.settings)).join() === want2, "LightBurn designs bring which tubes burn, and their powers");
+    const tl = importLightBurn(`<LightBurnLibrary><Material name="Ply">${tubes.map((c) => `<Entry Thickness="3" Desc="Edge">${c}</Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
+    check(tl.map((e) => said(e.settings)).join() === want2, "and so do its libraries");
+    A.applyEntry(lay.id, { ...tl[2], id: "both" });
+    check(now().power2 === 30 && !differences(now(), tl[2]).length, "a setting for both tubes goes on a layer");
+    S.updateLayer(lay.id, { power2: 40 });
+    check(differences(now(), tl[2]).includes("power2"), "a changed second power shows");
+    A.applyEntry(lay.id, entry);
+    check(now().power2 === undefined && now().cornerPower2 === undefined, "a setting without a second power takes it off again");
     A.applyEntry(lay.id, { ...entry, id: "low", settings: { ...entry.settings, powerMax: 60, cornerPower: 20 } } as any);
     check(now().cornerPower === 20, "a material sets it");
     A.applyEntry(lay.id, entry);

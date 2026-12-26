@@ -16,7 +16,7 @@ import type { Machine } from "../lib/types";
 import appIcon from "../assets/app-icon.svg";
 import { ICON_BLUE } from "../lib/themes";
 import { BUILT_IN, likeThis, onBed, ownMaterials, saveOwn, setOnBed, simMaterial, usualMaterial, type OwnMaterial, type SimMaterial } from "../lib/simMaterials";
-import { layerFieldsFor } from "../lib/pidev/layerFields";
+import { layerFieldsFor, twoTubes } from "../lib/pidev/layerFields";
 import { SimMaterialEditor } from "./SimMaterialEditor";
 import { MenuIcon } from "./MenuIcon";
 
@@ -59,7 +59,7 @@ function useOwn(): [OwnMaterial[], (l: OwnMaterial[]) => void] {
   return [own, (l) => { saveOwn(l); window.dispatchEvent(new Event(OWN_CHANGED)); }];
 }
 /** Its light goes through this material or bounces off. Not said of a laser with two sources: either may be used. */
-const barelyMarks = (m: Machine, mat: SimMaterial) => !!mat.hardly?.includes(m.kind) && !layerFieldsFor(m).has("laserSource");
+const barelyMarks = (m: Machine, mat: SimMaterial) => !!mat.hardly?.includes(m.kind) && (!layerFieldsFor(m).has("laserSource") || twoTubes(m));
 
 /** One virtual laser. Not `shown`: it keeps its burns, and goes on burning, unseen. */
 export function Sim3D({ src, shown }: { src: SimSource; shown: boolean }) {

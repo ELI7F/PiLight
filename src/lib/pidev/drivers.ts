@@ -447,6 +447,10 @@ export const DRIVERS: DriverDescriptor[] = [
     baseByKind: { co2: "co2-ruida" },
     caps: { jog: true, noRotary: true },
     options: {
+      tubes: {
+        values: ["1", "2"], default: "1", hint: t("Two: each layer picks laser 1, laser 2 or both, with a power for each"),
+        user: { label: t("Laser tubes"), values: { "1": t("One"), "2": t("Two") } },
+      },
       jobStart: {
         values: ["panel", "run"], default: "panel", hint: t("Start stores the job on the laser and you press Start on its panel, or the laser runs it as soon as it arrives"),
         caps: { panel: { panelStart: true } },

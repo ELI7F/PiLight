@@ -51,6 +51,24 @@ const narrow = (a: FieldRange, b: FieldRange | undefined): FieldRange => {
   return out;
 };
 
+/** A Ruida laser with two tubes (Device Settings ▸ Laser tubes). */
+export const twoTubes = (m: Machine | null | undefined) => m?.controller === "ruida" && m.options?.tubes === "2";
+
+/** What a layer can burn with on a laser with more than one source or tube (`Layer.laserSource`), the usual one first.
+ *  Null: there's nothing to pick. */
+export function laserSources(m: Machine | null | undefined): { label: string; hint: string; options: [string, string][]; of(source: string | undefined): string } | null {
+  if (!layerFieldsFor(m).has("laserSource")) return null;
+  const tubes = twoTubes(m);
+  const options: [string, string][] = tubes ? [["", t("Laser 1")], ["2", t("Laser 2")], ["both", t("Both lasers")]]
+    : m?.controller === "bsl" ? [["blue", t("Blue")], ["ir", t("Infrared")]] : [["mopa", t("MOPA (fiber)")], ["diode", t("Diode (blue)")]];
+  return {
+    label: tubes ? t("Laser tube") : t("Laser source"),
+    hint: tubes ? t("Which of the laser's two tubes burns this layer") : t("Which of the laser's two sources burns this layer"),
+    options,
+    of: (s) => (options.some(([k]) => k === s) ? s! : options[0][0]),
+  };
+}
+
 /** The layer fields of a laser (none: no laser chosen). */
 export function layerFieldsFor(m: Machine | null | undefined): LayerFields {
   const d = driverOf(m);
@@ -62,6 +80,8 @@ export function layerFieldsFor(m: Machine | null | undefined): LayerFields {
   if (m?.zAxis && capsFor(m).jobZ) ["zOffset", "zStep"].forEach((k) => listed.add(k));
   // a BSL card that picks between two sources: each layer says which
   if (d?.id === "bsl" && (m?.galvo?.sourceOutput ?? -1) >= 0) listed.add("laserSource");
+  // a Ruida with two tubes: the same
+  if (twoTubes(m)) listed.add("laserSource");
   const hidden = new Set(lf.hide ?? []);
   if (m?.fixedPower) hidden.add("power");
   // mirrors need no run-up: PiLight gives galvos none, whatever their controller (crates/core/src/plan.rs)
@@ -89,6 +109,7 @@ const VALUES: [keyof Layer, string, string][] = [
   ["speed", "speed", t("Speed")],
   ["powerMax", "power", t("Power")],
   ["powerMin", "power", t("Min power")],
+  ["power2", "power", t("Laser 2 power")],
   ["outlinePower", "power", t("Outline power")],
   ["outlineSpeed", "speed", t("Outline speed")],
   ["frequencyKhz", "frequency", t("Frequency")],

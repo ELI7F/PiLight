@@ -24,6 +24,10 @@ export interface Layer {
   /** %: the power in corners, where the head slows down (Ruida's minimum power); unset = the same as powerMax.
    *  Not `powerMin`: that's the lightest gray's, and 0 on every layer that never set it */
   cornerPower?: number;
+  /** %: the second tube's power and corner power, on a layer that burns with both (a Ruida with two tubes, `laserSource`
+   *  "both"); unset = the first's power */
+  power2?: number;
+  cornerPower2?: number;
   passes: number;
   interval: number; // mm
   scanAngle: number; // deg
@@ -46,7 +50,7 @@ export interface Layer {
   frequencyKhz: number;
   pulseNs: number;
   /** which source burns the layer on lasers with two (xTool F2 Ultra): "" / "mopa" = MOPA, "diode";
-   *  BSL cards with a source output: "ir" = infrared, else blue */
+   *  BSL cards with a source output: "ir" = infrared, else blue; a Ruida with two tubes: "2", "both", else the first */
   laserSource?: string;
   wobble: boolean;
   wobbleSize: number;

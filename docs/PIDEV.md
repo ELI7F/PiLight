@@ -206,7 +206,7 @@ Drivers stay code in PiLight, so a device file can't add new behaviour on its ow
 | `xtool-v2` / `xtool-d` | `profile` (§6.3), its options (`rasterRules`, `jobFormat`, `jobStart`, `camera`, `focus`), `homeFirst`, camera and Measure data (today's `XtoolProfile`), red-dot offset |
 | `jcz` | `maxRate` (top travel speed, mm/min, for time estimates), `fieldSize`, `galvo2IsX`, axis `reverse` / `scale`, `offset` / `angle`, delays, jump speeds, `frameSpeed`, `maxSpeed`, `tickle`, `fpk`, red-dot settings |
 | `bsl` | the same galvo block as `jcz`, plus `pwm` |
-| `ruida` | `maxRate`, `accel`, `homeOnConnect`, and its options: `jobStart` (`panel`: Start stores the job and the laser's panel starts it; `run`: the laser runs it as it arrives) and `magic` (`auto`, or the controller's scrambling key as two hex digits). CO2 gantries on the network; a prototype |
+| `ruida` | `maxRate`, `accel`, `homeOnConnect`, and its options: `jobStart` (`panel`: Start stores the job and the laser's panel starts it; `run`: the laser runs it as it arrives) and `magic` (`auto`, or the controller's scrambling key as two hex digits), and `tubes` (`1`, or `2`: each layer picks a tube or both). CO2 gantries on the network; a prototype |
 | `topwisdom` | `maxRate`, `accel`. CO2 gantries with a TopWisdom controller. On USB (`connect.usb`), or PiLight saves `.out` files for a USB stick (`file`); a prototype |
 | `trocen` | `maxRate`, `accel`. CO2 gantries with a Trocen controller. PiLight saves `.ud5` files for a USB stick and can't connect (`connect`: `file` only); a prototype |
 

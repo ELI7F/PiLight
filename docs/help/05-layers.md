@@ -163,6 +163,14 @@ down as the head slows, and back up to **Power** at full speed.
 It's the same as **Power** until you change it. Lower it a little at a time on scrap: too low, and corners don't cut
 through. Material settings and LightBurn files bring their own.
 
+### Laser tube (lasers with two tubes)
+
+On a Ruida laser with two tubes, set **Laser tubes** to **Two** in [Device Settings](03-lasers.md). Each layer then has
+**Laser tube**: **Laser 1**, **Laser 2** or **Both lasers**. With both, **Power** and **Min power** are for laser 1, and
+**Laser 2 power** and **Laser 2 min power** for laser 2; they're the same as laser 1's until you change them.
+
+PiLight doesn't move the job for the distance between two heads. Try a small job at low power first.
+
 ### Air assist
 
 Set with the {{layer.air}} fan button on the layer's row (see [Buttons on each row](#buttons-on-each-row)).

@@ -18,7 +18,7 @@ import { pickSerialPort, socketOf } from "../src/lib/serialPorts";
 import { nothingToCalibrate, tabsFor } from "../src/ui/CalibrateDialog";
 import { checklistSteps, seenDone } from "../src/ui/SetupChecklist";
 import { entriesOf, firstOf } from "../src/ui/LaserTree";
-import { heldToRanges, layerFieldsFor } from "../src/lib/pidev/layerFields";
+import { heldToRanges, laserSources, layerFieldsFor } from "../src/lib/pidev/layerFields";
 import { blankDevice, deviceFromMachine, nextVersion, suggestId, zipPidev } from "../src/lib/pidev/write";
 import { DRIVERS, driverById, driverFields, driverOf, driverOptions, ownDriver } from "../src/lib/pidev/drivers";
 import { fillDriverOptions, makerMacros, rebaseOnDevice, reportedModelPatch, stamp, updateFromDevice, userChanges, withMakerValue } from "../src/lib/pidev/deviceUpdates";
@@ -908,6 +908,8 @@ writeFileSync(join(root, "target/catalog-machines.json"), JSON.stringify(LASER_C
   ok(linkCaps({ machine: m, connKind: "serial" }).plannedJob && linkCaps({ machine: m, connKind: "serial" }).upload && !linkCaps({ machine: profiles[0], connKind: "serial" }).plannedJob, "Ruida on USB: planned jobs, sent whole, as on the network (GRBL on USB isn't)");
   ok(linkCaps({ machine: m, connKind: "ruida" }).plannedJob && linkCaps({ machine: m, connKind: "ruida" }).upload && !linkCaps({ machine: m, connKind: "ruida" }).noPause, "Ruida: planned jobs, sent whole; pause works");
   ok(capsFor(m).panelStart && capsFor({ ...m, options: {} }).panelStart && !capsFor({ ...m, options: { jobStart: "run" } }).panelStart, "Ruida: Start stores the job unless the user chose to run it at once");
+  const two = { ...m, options: { ...m.options, tubes: "2" } };
+  ok(!layerFieldsFor(m).has("laserSource") && laserSources(m) === null && layerFieldsFor(two).has("laserSource") && same(laserSources(two)!.options.map(([k]) => k), ["", "2", "both"]) && laserSources(two)!.of("mopa") === "", "a Ruida with two tubes: each layer picks one or both");
   ok(capsFor(m).jog && capsFor(m).noRotary && !capsFor(m).gcodeJobs && !capsFor(m).grblCommands && !!capsFor(m).note, "Ruida: jogs, no rotary, no G-code, and says it's a first version");
   const found = { address: "10.0.0.9", connKind: "ruida" as const, model: "Ruida controller", usb: false };
   ok(fitsFound(m, found.connKind) && !fitsFound(profiles[0], "ruida"), "a Ruida found on the network fits a Ruida laser only");
