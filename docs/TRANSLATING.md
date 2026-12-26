@@ -8,6 +8,7 @@ other language is one file in `src/locales/`:
 | `de.json` | Deutsch |
 | `es.json` | Español |
 | `fr.json` | Français |
+| `he.json` | עברית |
 | `it.json` | Italiano |
 | `ru.json` | Русский |
 | `zh-CN.json` | 简体中文 (Simplified Chinese) |
@@ -21,8 +22,8 @@ if it's one of the languages above, and English otherwise.
 
 ## Translating
 
-All six languages have a complete first translation (Italian 2026-12-18; German, Spanish, French and Chinese
-2026-12-19; Russian 2026-12-23), written by an AI
+All seven languages have a complete first translation (Italian 2026-12-18; German, Spanish, French and Chinese
+2026-12-19; Russian 2026-12-23; Hebrew 2026-12-26), written by an AI
 assistant from the English. They haven't been checked by a native speaker yet:
 corrections are the most useful help right now, especially laser terms (cut,
 engrave, score, kerf, lead-in, overcut, air assist, frame…).
@@ -56,6 +57,13 @@ Pick **Pseudo (shows untranslated text, for translators)** at the bottom of the
 translating shows in accented letters inside ⟦ ⟧. Anything still in plain
 English isn't in the files yet: please report it.
 
+### Right-to-left languages
+
+For Hebrew (and later Arabic, Persian or Urdu) the whole window is mirrored: `<html dir="rtl" class="rtl">`, set in
+`src/lib/i18n.ts`. What must not mirror goes in `src/styles-rtl.css`: pictures of the machine or the design, such as
+the jog arrows and the 3 × 3 anchor grid, and code. A number with its unit ("10 mm/s") keeps its order through `bidi()`,
+which `t()` already calls.
+
 ## For developers
 
 - Every piece of interface text goes through `t("English text")` from
@@ -74,5 +82,5 @@ English isn't in the files yet: please report it.
   or `i18n.ts`: they run before the language is read.
 - Numbers and dates: use `Intl` with `language()` from i18n.ts.
 - Ready for translating (2026-12-18): the native menus, toolbars, panels, the design canvas, and the dialogs, wizards
-  and messages made in TypeScript. Messages from the Rust side and the help pages are still English-only. All six
+  and messages made in TypeScript. Messages from the Rust side and the help pages are still English-only. All seven
   languages cover all of it.
