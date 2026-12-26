@@ -21,7 +21,7 @@ import { carryOut, isWrite, laserOut, rate, type Caller } from "./gate";
 import { iconFile } from "./icon";
 import { plain } from "./check";
 import { pictures, WithPixels } from "./pictures";
-import { readDevices, readPictureRequest, readRequest, type NetRequest } from "./network";
+import { readDevices, readPictureRequest, readRequest, readSecrets, type NetRequest } from "./network";
 import { newer } from "../pidev/load";
 import { blockOf, readBlocked, readList, type Block, type Listed, type PluginList } from "./online";
 import { tryPlugins, whyWithout } from "./startup";
@@ -43,6 +43,8 @@ export interface Plugin extends Package {
   values: Record<string, Values>;
   /** the devices on the network the user lets it talk to ("192.168.1.50:80") */
   devices: string[];
+  /** the password fields filled in, and the device each may go to ("": not agreed yet); the passwords are in the computer's store (secrets.rs) */
+  secrets: Record<string, string>;
   /** the only lasers it's to be there for, by id (`laser.useWith`); null: all it's made for */
   only: string[] | null;
   /** which time it was read: another each time it's installed */
@@ -301,9 +303,11 @@ class Running implements Caller {
     this.sending++;
     try {
       const device = await invoke<string>("plugin_device", { url: request.url });
-      await this.allow(device);
+      if (request.auth) await storing;
+      if (request.auth && !Object.prototype.hasOwnProperty.call(find(this.id)?.secrets ?? {}, request.auth.password)) throw new Error(`There's no password in ${plain(request.auth.password, 40)} yet.`);
+      await this.allow(device, request.auth?.password, request.url.startsWith("https:"));
       const { machines, address } = getState();
-      const what = { request, allowed: find(this.id)?.devices ?? [], lasers: [...machines.map((m) => m.address ?? ""), address ?? ""].filter(Boolean) };
+      const what = { plugin: this.id, request, allowed: find(this.id)?.devices ?? [], lasers: [...machines.map((m) => m.address ?? ""), address ?? ""].filter(Boolean) };
       if (!photo) return await invoke("plugin_request", what);
       const { pixels, ...size } = await pictures.open(await invoke<string>("plugin_picture", what), photo.size);
       return new WithPixels(size, pixels);
@@ -311,9 +315,10 @@ class Running implements Caller {
       this.sending--;
     }
   }
-  /** Go on only if the user lets it talk to this device. They're asked once, after pressing one of its buttons: never out of the blue, or while the laser works. */
-  private async allow(device: string) {
-    const allowed = () => !!find(this.id)?.devices.includes(device);
+  /** Go on only if the user lets it talk to this device, and send it the password typed in `secret`. They're asked once, after pressing one of its buttons: never out of the blue, or while the laser works. */
+  private async allow(device: string, secret?: string, safe = false) {
+    const known = () => !!find(this.id)?.devices.includes(device), allowed = () => known() && (secret === undefined || find(this.id)?.secrets[secret] === device);
+    const about = secret === undefined ? device : `${device} ${secret}`;
     if (allowed()) return;
     const run = [...this.runs.values()].pop();
     if (!run || run.step?.quiet) throw new Error(`${device} isn't allowed yet. Press the plugin's button that uses it, and PiLight asks.`);
@@ -321,22 +326,23 @@ class Running implements Caller {
       if (allowed()) return;
       const s = getState();
       if (!this.worker) throw new Error(t("It was stopped."));
-      if (run.refused?.has(device)) throw new Error(`${device} wasn't allowed.`);
+      if (run.refused?.has(about)) throw new Error(`${device} wasn't allowed.`);
       if ((run.refused?.size ?? 0) >= 3) throw new Error("Three devices weren't allowed already.");
       if (s.progress?.running || s.framing) throw new Error("PiLight can't ask about a new device while the laser is working.");
       this.asking = true;
       const yes = await ask(
-        t("{name} wants to talk to {device} on your network.", { name: this.name, device }) + "\n\n" +
+        (secret === undefined ? t("{name} wants to talk to {device} on your network.", { name: this.name, device })
+          : t("{name} wants to send the password you typed in “{field}” to {device} on your network.", { name: this.name, device, field: passwordLabel(find(this.id), secret) }) + (safe ? "" : " " + t("It goes there without encryption, so others on your network could read it."))) + "\n\n" +
         t("Allow it only if you know this device. It could pass on what it's sent. Never allow a laser: some start with a single network message."),
         { title: t("Plugins"), kind: "warning", okLabel: t("Allow"), cancelLabel: t("Don't Allow") },
       ).finally(() => { this.asking = false; });
       if (!yes) {
-        (run.refused ??= new Set()).add(device);
+        (run.refused ??= new Set()).add(about);
         throw new Error(`${device} wasn't allowed.`);
       }
       const p = find(this.id);
       if (!p || !this.worker) throw new Error(t("It was stopped."));
-      patch(this.id, { devices: [...p.devices, device] });
+      patch(this.id, { devices: known() ? p.devices : [...p.devices, device], ...(secret === undefined ? {} : { secrets: { ...p.secrets, [secret]: device } }) });
       await save();
     });
     asked = mine.catch(() => {});
@@ -550,8 +556,27 @@ const asksOften = rate(50, 10_000);
 export function forgetDevice(id: string, device: string) {
   const p = find(id);
   if (!p) return;
-  patch(id, { devices: p.devices.filter((d) => d !== device) });
+  patch(id, { devices: p.devices.filter((d) => d !== device), secrets: Object.fromEntries(Object.entries(p.secrets).map(([f, d]) => [f, d === device ? "" : d])) });
   void save();
+}
+const passwordLabel = (p: Plugin | undefined, field: string) => p?.manifest.panels.flatMap((x) => x.fields).flatMap((f) => (f.type === "password" && f.id === field ? [f.label] : []))[0] ?? field;
+/** passwords this computer couldn't store: there until PiLight quits, so not in the plugins' file */
+const passing = new Set<string>();
+/** The user typed a password in a panel, or took it out (""). A new one may only go somewhere once they've agreed again. */
+export function setPassword(id: string, panel: string, field: string, text: string) { return (storing = storePassword(id, panel, field, text)); }
+/** the last one on its way: a button pressed right after typing it waits for it */
+let storing: Promise<void> = Promise.resolve();
+async function storePassword(id: string, panel: string, field: string, text: string) {
+  try {
+    const kept = await invoke<boolean>("plugin_password", { plugin: id, field, text }), p = find(id);
+    if (!p) return;
+    const { [field]: _, ...rest } = p.secrets;
+    passing[kept ? "delete" : "add"](`${id}/${field}`);
+    if (!kept) toast(t("This computer has nowhere safe to keep a password, so PiLight forgets it when you quit."));
+    patch(id, { secrets: text ? { ...rest, [field]: "" } : rest });
+    openPanel(id, panel);
+    await save();
+  } catch (e) { toast(String(e), "error"); }
 }
 
 let APP_VERSION = "";
@@ -574,7 +599,11 @@ function halt(id: string) {
 }
 
 /** The values of a panel's fields */
-export const panelValues = (p: Plugin, panel: string): Values => valuesOf(p.manifest.panels.find((x) => x.id === panel)?.fields ?? [], p.values[panel]);
+export const panelValues = (p: Plugin, panel: string): Values => {
+  const fields = p.manifest.panels.find((x) => x.id === panel)?.fields ?? [];
+  // of a password, only whether there is one
+  return { ...valuesOf(fields, p.values[panel]), ...Object.fromEntries(fields.flatMap((f) => (f.type === "password" ? [[f.id, Object.prototype.hasOwnProperty.call(p.secrets, f.id)]] : []))) };
+};
 
 /** The plugins that run: the ones that are on, unless PiLight has turned them off */
 const runs = (s: State) => s.paused ? [] : s.plugins.filter((p) => p.on && !blockedIn(s, p));
@@ -719,7 +748,8 @@ export function pressPanel(id: string, panel: string, button: string, label: str
   const f = p?.manifest.panels.find((x) => x.id === panel)?.fields.find((x) => x.type === "button" && x.id === button);
   // the panel shows these off already: this is for a press that crossed with the change
   if (!p || f?.type !== "button" || (laserBusy(getState()) && !f.whileRunning) || p.views[panel]?.off.includes(button)) return;
-  run(p).press(panel, button, label);
+  // a password typed just before is put away first, so the plugin sees it's there
+  void storing.then(() => run(p).press(panel, button, label));
 }
 // ---------------------------------------------------------------- drawing tools and steps
 
@@ -787,7 +817,7 @@ export function layerShapes(p: Plugin, json: string, auto: boolean): Promise<unk
 
 const LIST = "plugins.json";
 const fileOf = (id: string) => `plugin-${id}.json`;
-const save = () => invoke("appdata_save", { name: LIST, json: JSON.stringify({ plugins: [...state.plugins.map((p) => ({ id: p.manifest.id, included: p.included || undefined, on: p.on, permissions: p.manifest.permissions, values: p.values, devices: p.devices, only: p.only ?? undefined })), ...closed.filter((x) => !find(x.id))] }, null, 1) }).catch((e) => toast(String(e), "error"));
+const save = () => invoke("appdata_save", { name: LIST, json: JSON.stringify({ plugins: [...state.plugins.map((p) => ({ id: p.manifest.id, included: p.included || undefined, on: p.on, permissions: p.manifest.permissions, values: p.values, devices: p.devices, secrets: Object.fromEntries(Object.entries(p.secrets).filter(([f]) => !passing.has(`${p.manifest.id}/${f}`))), only: p.only ?? undefined })), ...closed.filter((x) => !find(x.id))] }, null, 1) }).catch((e) => toast(String(e), "error"));
 /** in the list, but this PiLight couldn't read them (a signed one in a build without the keys, say): kept for one that can */
 let closed: { id: string }[] = [];
 const bytesOf = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -822,10 +852,10 @@ export async function loadPlugins(version: string) {
   try { v = JSON.parse(raw || "{}"); } catch { /* none, then */ }
   const plugins: Plugin[] = [], own = await readIncluded();
   closed = [];
-  const kept = (Array.isArray(v.plugins) ? v.plugins : []) as { id?: unknown; included?: unknown; on?: unknown; permissions?: unknown; values?: unknown; devices?: unknown; only?: unknown }[];
+  const kept = (Array.isArray(v.plugins) ? v.plugins : []) as { id?: unknown; included?: unknown; on?: unknown; permissions?: unknown; values?: unknown; devices?: unknown; secrets?: unknown; only?: unknown }[];
   for (const p of own) {
     const x = kept.find((k) => k?.id === p.manifest.id);
-    plugins.push({ ...p, included: true, on: x?.on !== false, running: false, ended: null, log: [], views: {}, values: (x?.values && typeof x.values === "object" ? x.values : {}) as Plugin["values"], devices: readDevices(x?.devices), only: readOnly(x?.only), stamp: ++stamps });
+    plugins.push({ ...p, included: true, on: x?.on !== false, running: false, ended: null, log: [], views: {}, values: (x?.values && typeof x.values === "object" ? x.values : {}) as Plugin["values"], devices: readDevices(x?.devices), secrets: readSecrets(x?.secrets), only: readOnly(x?.only), stamp: ++stamps });
   }
   for (const x of kept) {
     if (typeof x?.id !== "string") continue;
@@ -838,7 +868,7 @@ export async function loadPlugins(version: string) {
       if (mine >= 0) { if (p.signed === null || newer(p.manifest.version, plugins[mine].manifest.version) <= 0) continue; plugins.splice(mine, 1); }
       // off if it asks for more than the user agreed to
       const agreed = Array.isArray(x.permissions) ? x.permissions : [];
-      plugins.push({ ...p, included: false, on: x.on === true && p.manifest.permissions.every((q) => agreed.includes(q)), running: false, ended: null, log: [], views: {}, values: (x.values && typeof x.values === "object" ? x.values : {}) as Plugin["values"], devices: readDevices(x.devices), only: readOnly(x.only), stamp: ++stamps });
+      plugins.push({ ...p, included: false, on: x.on === true && p.manifest.permissions.every((q) => agreed.includes(q)), running: false, ended: null, log: [], views: {}, values: (x.values && typeof x.values === "object" ? x.values : {}) as Plugin["values"], devices: readDevices(x.devices), secrets: readSecrets(x.secrets), only: readOnly(x.only), stamp: ++stamps });
     } catch (e) {
       console.warn("plugin", x.id, e);
       if (mine < 0) closed.push({ ...x, id: x.id });
@@ -899,7 +929,7 @@ export async function installPlugin(p: Package, b64: string, on = true) {
   if (p.signed === null && find(id)?.included) throw new Error(t("{name} comes with PiLight, so another one can't take its place.", { name: find(id)!.manifest.name }));
   halt(id);
   await invoke("appdata_save", { name: fileOf(id), json: JSON.stringify({ file: b64 }) });
-  const had = find(id), next: Plugin = { ...p, included: false, on, running: false, ended: null, log: [], views: {}, values: had?.values ?? {}, devices: p.manifest.permissions.includes("network.local") ? had?.devices ?? [] : [], only: p.manifest.permissions.includes("laser.read") ? had?.only ?? null : null, stamp: ++stamps };
+  const had = find(id), next: Plugin = { ...p, included: false, on, running: false, ended: null, log: [], views: {}, values: had?.values ?? {}, devices: p.manifest.permissions.includes("network.local") ? had?.devices ?? [] : [], secrets: p.manifest.permissions.includes("network.local") ? had?.secrets ?? {} : {}, only: p.manifest.permissions.includes("laser.read") ? had?.only ?? null : null, stamp: ++stamps };
   set({ plugins: find(id) ? state.plugins.map((x) => (x.manifest.id === id ? next : x)) : [...state.plugins, next] });
   settle();
   // a new panel shows itself, once
@@ -916,8 +946,10 @@ export function setPluginOn(id: string, on: boolean) {
   void save();
 }
 export async function removePlugin(id: string) {
-  if (find(id)?.included) return;
+  const was = find(id);
+  if (was?.included) return;
   halt(id);
+  for (const field of Object.keys(was?.secrets ?? {})) await invoke("plugin_password", { plugin: id, field, text: "" }).catch(() => {});
   dropPluginPanes(id);
   set({ plugins: state.plugins.filter((p) => p.manifest.id !== id) });
   settle();

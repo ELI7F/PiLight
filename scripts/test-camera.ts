@@ -3,8 +3,8 @@
 // light and light on black scratch paper, a honeycomb bed around the sheet, a galvo field.
 // Run with `npm run test-camera` (bundled by esbuild, run by node).
 import { CAMERA_SIZES, DEFAULT_SIZE, sizeLabel, sizeOf, sizesFor, sizesToTry } from "../src/lib/cameraSizes";
-import { applyH, invert3, sameShape, type Mat3 } from "../src/lib/camera";
-import { describeFit, findSquares, fitAffine, fitError, laserCorrection, originOnDesign, squareLayout, squarePaths, type SquareLayout } from "../src/lib/camSquares";
+import { applyH, autoLens, bedToImage, calibrate, distort, imageToBed, invert3, sameShape, undistort, type CameraCalib, type Mat3 } from "../src/lib/camera";
+import { bigBed, describeFit, findSquares, fitAffine, fitError, laserCorrection, originOnDesign, squareLayout, squarePaths, type SquareLayout } from "../src/lib/camSquares";
 import { brightness, findMarkNear, findMarks } from "../src/lib/findMarks";
 import { markPaths } from "../src/lib/printCut";
 import type { Pt } from "../src/lib/types";
@@ -18,15 +18,15 @@ function check(ok: unknown, what: string) {
 /** A photo: each pixel looks at the bed through `bedOfPx`; the burn is the layout moved by `burn` (where the laser
  *  really put it). Light: black scratch paper with light lines; else white paper with dark ones. A honeycomb outside
  *  the sheet. */
-function photo(w: number, h: number, bedOfPx: Mat3, L: SquareLayout, burn: Mat3, light: boolean, seed = 1) {
+function photo(w: number, h: number, bedOfPx: Mat3 | ((p: Pt) => Pt), L: SquareLayout, burn: Mat3, light: boolean, seed = 1) {
   const data = new Uint8ClampedArray(w * h * 4);
   const paths = squarePaths(L).map((ps) => ps.map((p) => applyH(burn, p)));
   let r = seed;
   const rnd = () => ((r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const b = applyH(bedOfPx, { x, y });
-      const onSheet = b.x >= L.sheet.x && b.x <= L.sheet.x + L.sheet.w && b.y >= L.sheet.y && b.y <= L.sheet.y + L.sheet.h;
+      const b = typeof bedOfPx === "function" ? bedOfPx({ x, y }) : applyH(bedOfPx, { x, y });
+      const onSheet = L.piece ? L.centres.some((c) => Math.abs(b.x - c.x) < L.piece! / 2 && Math.abs(b.y - c.y) < L.piece! / 2) : b.x >= L.sheet.x && b.x <= L.sheet.x + L.sheet.w && b.y >= L.sheet.y && b.y <= L.sheet.y + L.sheet.h;
       let v: number;
       if (!onSheet) {
         // honeycomb: bright lines every 6 mm
@@ -154,6 +154,35 @@ const rot = (deg: number, about: Pt, sx = 1, sy = 1, dx = 0, dy = 0): Mat3 => {
     const mid = L.centres[4], b = burnAt(m1, mid);
     const near = Math.max(...L.centres.map((d) => { const q = burnAt(m1, d); return Math.hypot(q.x - d.x, q.y - d.y); }));
     check(Math.hypot(b.x - mid.x, b.y - mid.y) < 0.01 && near < 0.2, `${origin}, turned 0.07°: lands where drawn at the sheet's middle (${Math.hypot(b.x - mid.x, b.y - mid.y).toFixed(3)} mm), within ${near.toFixed(2)} mm over the squares`);
+  }
+}
+
+// ---- a large bed under a wide lens (issue 209): squares over the whole work area line the camera up to its corners; on
+// a letter sheet in the middle they can't
+{
+  const bedW = 1300, bedH = 900, w = 1920, h = 1080;
+  check(bigBed({ bedW, bedH }) && !bigBed({ bedW: 400, bedH: 300 }), "which beds are too large for a letter sheet");
+  const pxOfBed: Mat3 = [1.12, 0.015, 235, -0.01, 1.1, 47, 0.00001, 0.00004, 1], bedOfPx = invert3(pxOfBed);
+  for (const [k1, k2, light] of [[-0.12, 0.02, true], [-0.25, 0.07, false]] as const) {
+    const see = (p: Pt) => distort(applyH(pxOfBed, p), k1, w, h, k2);
+    const worst = (area: "sheet" | "whole") => {
+      const L = squareLayout(bedW, bedH, area);
+      const f = findSquares(photo(w, h, (p) => applyH(bedOfPx, undistort(p, k1, w, h, k2)), L, [1, 0, 0, 0, 1, 0, 0, 0, 1], light), L);
+      if ("error" in f) return check(false, `large bed, ${area}: ${f.error}`), 1e9;
+      const off = Math.max(...f.centres.map((p, i) => { const q = see(L.centres[i]); return Math.hypot(p.x - q.x, p.y - q.y); }));
+      check(off < 1, `large bed, ${area}: the squares are found where they are, within ${off.toFixed(2)} px`);
+      const lens = autoLens(f.centres, L.centres, w, h), c = { ...lens, imageW: w, imageH: h, ...calibrate(f.centres, L.centres, lens.k1, w, h, lens.k2) } as CameraCalib;
+      let e = 0;
+      for (let x = 30; x < bedW; x += 62) for (let y = 30; y < bedH; y += 60) {
+        const b = imageToBed(c, see({ x, y })), back = bedToImage(c, b), q = see({ x, y });
+        e = Math.max(e, Math.hypot(b.x - x, b.y - y));
+        if (area === "whole") check(Math.hypot(back.x - q.x, back.y - q.y) < 0.01, "there and back");
+      }
+      return e;
+    };
+    const wide = worst("whole"), sheet = worst("sheet");
+    check(wide < 2 && sheet > 4 * wide, `large bed, lens ${k1}: ${wide.toFixed(2)} mm at worst over the whole bed (a letter sheet: ${sheet.toFixed(1)} mm)`);
+    console.log(`  large bed, lens ${k1}: worst ${wide.toFixed(2)} mm, with a letter sheet ${sheet.toFixed(1)} mm`);
   }
 }
 

@@ -201,6 +201,10 @@ export function readManifest(text: string, icon: (path: string) => string | null
     return { id: o.id, title, fields: fieldsOf(o.fields, `the panel ${o.id}`, true), lasers: lasersOf(o.lasers) };
   });
   if (panels.length > 4 || new Set(panels.map((x) => x.id)).size !== panels.length) throw bad("at most 4 panels, each with its own id.");
+  // a request names a password by its field alone
+  const passwords = panels.flatMap((x) => x.fields.flatMap((f) => (f.type === "password" ? [f.id] : [])));
+  if (new Set(passwords).size !== passwords.length) throw bad("give each password field its own id, in all the panels together.");
+  if (passwords.length && !permissions.includes("network.local")) throw bad("a password field needs the permission network.local.");
   let layer: LayerSpec | null = null;
   if (c.layer !== undefined) {
     const o = obj(c.layer, "layer");

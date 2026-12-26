@@ -2,8 +2,8 @@
 // package may hold, and what the gate lets through. Run with `npm run test-plugins`.
 import { readFileSync } from "node:fs";
 import { Ended, Engine, LIMITS } from "../src/lib/plugins/engine";
-import { readDevices, readPictureRequest, readRequest } from "../src/lib/plugins/network";
-import { readFields, readPreview, redrawAfter } from "../src/lib/plugins/form";
+import { readDevices, readPictureRequest, readRequest, readSecrets } from "../src/lib/plugins/network";
+import { readFields, readPreview, redrawAfter, valuesOf } from "../src/lib/plugins/form";
 import { blockOf, readList, updateFor } from "../src/lib/plugins/online";
 
 let failed = 0, checks = 0;
@@ -222,6 +222,15 @@ const fails = (f: () => void) => { try { f(); return null; } catch (e) { return 
     b.e.answer(c.id, true, '{"status":200,"type":"","text":"ok"}', true);
     check(b.logs.join() === "undefined undefined undefined,200 ok" && b.done[0]?.[1] === null, `and gets the answer, with nothing of its own to send with (${b.logs})`);
     check(redrawAfter(null) === 200 && redrawAfter({ after: 1 }) === 1000 && redrawAfter({ after: 0.01 }) === 200 && [{ after: -1 }, { after: "1" }, { every: 1 }].every((o) => { try { redrawAfter(o); return false; } catch { return true; } }), "how soon a panel is asked again");
+    // a password the user typed: the plugin names its field, and never has it
+    const w = readRequest(U, { auth: { password: "key", user: "admin" } }).auth;
+    check(w?.type === "basic" && w.password === "key" && w.user === "admin" && readRequest(U, {}).auth === null && readPictureRequest(U, { auth: { password: "key", type: "bearer" } }).request.auth?.type === "bearer", "how a password goes with a request");
+    for (const auth of ["x", {}, { password: "" }, { password: "a", type: "digest" }, { password: "a", type: "header" }, { password: "a", type: "header", header: "Host" }, { password: "a", type: "header", header: "X\r\nY" }, { password: "a", header: "X-Key" }, { password: "a", user: "a:b" }, { password: "a", user: "a\n" }, { password: "a", value: "x" }])
+      check(no(U, { auth }), `not a password for a request: ${JSON.stringify(auth)}`);
+    const pw = readFields([{ type: "password", id: "key", label: "Key" }], true);
+    check(!("key" in valuesOf(pw, { key: "secret" })) && (() => { try { readFields([{ type: "password", id: "key", label: "Key", value: "x" }, { type: "check", id: "key" }], true); return false; } catch { return true; } })(), "a password is never among a panel's saved values");
+    check((() => { try { readFields([{ type: "password", id: "key", label: "Key" }]); return false; } catch { return true; } })(), "no password fields in windows or layers");
+    check(JSON.stringify(readSecrets({ key: "192.168.1.50:80", b: "", "x y": "", c: "a b", d: 5 })) === '{"key":"192.168.1.50:80","b":""}' && JSON.stringify(readSecrets("x")) === "{}", "which passwords there are is read");
     // a picture from one, such as a camera
     const p = readPictureRequest(U, { size: 640, timeout: 3 });
     check(p.size === 640 && p.request.method === "GET" && p.request.timeout === 3000 && p.request.body === null && readPictureRequest(U, undefined).size === 1024, "a request for a picture is read");

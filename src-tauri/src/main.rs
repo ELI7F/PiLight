@@ -30,6 +30,7 @@ mod device_index;
 mod plugin_key;
 mod net_camera;
 mod plugin_net;
+mod secrets;
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -2030,6 +2031,7 @@ fn main() {
             plugin_net::plugin_device,
             plugin_net::plugin_request,
             plugin_net::plugin_picture,
+            secrets::plugin_password,
             write_file_b64,
             library_load,
             library_save,

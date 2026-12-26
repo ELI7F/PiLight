@@ -3,7 +3,7 @@
 import { workArea } from "./workArea";
 import { rotarySteps } from "./rotarySteps";
 import { getState, makeLayer, newId } from "./store";
-import { squareBurn, squareLayout, squarePaths } from "./camSquares";
+import { squareBurn, squareLayout, squarePaths, type SquareArea } from "./camSquares";
 import type { Doc, Item, Layer, Machine } from "./types";
 
 export const SQUARES_LAYER = "Alignment squares";
@@ -13,8 +13,8 @@ export const squaresLayer = (m: Machine, at = 0): Layer =>
   makeLayer(at, { name: SQUARES_LAYER, color: "#ff00aa", passes: 1, ...squareBurn(m) });
 
 /** The nine squares and the marker for this laser's bed, on `layerId`. */
-export function squareItems(m: Machine, layerId: string): Item[] {
-  return squarePaths(squareLayout(m.bedW, m.bedH)).map((pts, i) => ({
+export function squareItems(m: Machine, layerId: string, area?: SquareArea): Item[] {
+  return squarePaths(squareLayout(m.bedW, m.bedH, area)).map((pts, i) => ({
     kind: "vector",
     id: newId(),
     layerId,
@@ -24,16 +24,16 @@ export function squareItems(m: Machine, layerId: string): Item[] {
 }
 
 /** The current page with the squares put in (replacing any there), its other shapes left as they are. */
-export function withSquares(m: Machine): Doc {
+export function withSquares(m: Machine, area?: SquareArea): Doc {
   const doc = getState().doc;
   const layer = doc.layers.find((l) => l.name === SQUARES_LAYER) ?? squaresLayer(m, doc.layers.length);
   const layers = doc.layers.some((l) => l.id === layer.id) ? doc.layers : [...doc.layers, layer];
-  return { ...doc, layers, items: [...doc.items.filter((i) => i.layerId !== layer.id), ...squareItems(m, layer.id)] };
+  return { ...doc, layers, items: [...doc.items.filter((i) => i.layerId !== layer.id), ...squareItems(m, layer.id, area)] };
 }
 
 /** Calibrate ▸ Camera's own page: the squares and nothing else (a leftover page may still hold a ruler square). */
-export function withOnlySquares(m: Machine): Doc {
-  const doc = withSquares(m);
+export function withOnlySquares(m: Machine, area?: SquareArea): Doc {
+  const doc = withSquares(m, area);
   const layer = doc.layers.find((l) => l.name === SQUARES_LAYER)!;
   return { ...doc, layers: [layer], items: doc.items.filter((i) => i.layerId === layer.id) };
 }

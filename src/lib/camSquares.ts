@@ -24,17 +24,27 @@ export interface SquareLayout {
   markerSize: number;
   /** where the sheet goes (bed mm, top-left corner and size): its middle on the bed's middle */
   sheet: { x: number; y: number; w: number; h: number };
+  /** the squares are too far apart for one sheet: a piece of scrap under each (its side, mm) */
+  piece?: number;
 }
+
+/** How far apart Align camera's squares go: on a letter sheet, or over half or nearly all of the work area. A lens bends the
+ *  picture more the further from its middle, so squares in the middle of a large bed say little about its edges (issue 209). */
+export type SquareArea = "sheet" | "half" | "whole";
+const REACH = { half: 0.5, whole: 0.9 };
+/** Whether a letter sheet covers too little of this bed to line a camera up over all of it */
+export const bigBed = (m: Pick<Machine, "bedW" | "bedH">) => m.bedW > 1.6 * SHEET.w || m.bedH > 1.6 * SHEET.h;
 
 /** The squares for this bed: a 3 × 3 grid within a letter sheet in its middle, or within 80 % of a smaller work area
  *  (a galvo's field). */
-export function squareLayout(bedW: number, bedH: number): SquareLayout {
-  const cx = bedW / 2, cy = bedH / 2;
-  const uw = Math.min(SHEET.w - 60, bedW * 0.8), uh = Math.min(SHEET.h - 60, bedH * 0.8);
+export function squareLayout(bedW: number, bedH: number, area: SquareArea = "sheet"): SquareLayout {
+  const cx = bedW / 2, cy = bedH / 2, reach = area === "sheet" ? null : REACH[area];
+  const uw = reach ? bedW * reach : Math.min(SHEET.w - 60, bedW * 0.8), uh = reach ? bedH * reach : Math.min(SHEET.h - 60, bedH * 0.8);
   const spacingX = Math.max(5, Math.floor(uw / 2 / 5) * 5), spacingY = Math.max(5, Math.floor(uh / 2 / 5) * 5);
   // 8 mm at most (the user, 2026-12-08: 20 mm filled squares took ~8 minutes on a diode; only their middles are used),
   // still 12 px across on the P3's 3 px/mm photo after the finder halves it
-  const size = Math.max(4, Math.min(8, Math.round(Math.min(spacingX, spacingY) * 0.3)));
+  // (larger on a large bed, which the camera sees from further away)
+  const size = Math.max(4, Math.min(reach ? Math.max(8, Math.min(20, Math.round(Math.max(bedW, bedH) / 80))) : 8, Math.round(Math.min(spacingX, spacingY) * 0.3)));
   const centres: Pt[] = [];
   for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) centres.push({ x: cx + c * spacingX, y: cy + r * spacingY });
   // well under 0.6 of a square's size (it burns bigger than drawn), or the finder takes it for a neighbour and the
@@ -45,7 +55,9 @@ export function squareLayout(bedW: number, bedH: number): SquareLayout {
     // at least 3 mm of bare paper between it and the square, so a blurry photo doesn't join them
     marker: { x: centres[0].x + size / 2 + Math.max(3, size * 0.45) + markerSize / 2, y: centres[0].y },
     markerSize,
-    sheet: { x: cx - SHEET.w / 2, y: cy - SHEET.h / 2, w: SHEET.w, h: SHEET.h },
+    ...(reach
+      ? { sheet: { x: cx - spacingX - size * 4, y: cy - spacingY - size * 4, w: 2 * spacingX + size * 8, h: 2 * spacingY + size * 8 }, piece: size * 8 }
+      : { sheet: { x: cx - SHEET.w / 2, y: cy - SHEET.h / 2, w: SHEET.w, h: SHEET.h } }),
   };
 }
 
@@ -211,12 +223,16 @@ function grid(cs: Comp[], L: SquareLayout, prior?: (p: Pt) => Pt): Pt[] | null {
       const A = fitAffine(idx.map((i) => L.centres[i]), idx.map((i) => ({ x: first[i]!.cx, y: first[i]!.cy })));
       if (!A) continue;
       const tight = 0.25 * Math.min(L.spacingX, L.spacingY) * k;
-      const got = L.centres.map((p) => nearest(sq, applyH(A, p), tight, ok));
+      // a wide lens shrinks the ones near the picture's edge
+      const okay = (o: Comp) => squareish(o) && o.size > (L.piece ? 0.5 : 0.7) * c.size && o.size < 1.4 * c.size;
+      const got = L.centres.map((p) => nearest(sq, applyH(A, p), tight, okay));
       if (!got.every(Boolean)) continue;
       const pts = got.map((g) => ({ x: g!.cx, y: g!.cy }));
       const A2 = fitAffine(L.centres, pts)!;
       // the marker beside the back-left square says this is the right way round
-      const mk = nearest(cs, applyH(A2, L.marker), 0.5 * L.size * k, (o) => !got.includes(o) && o.size > 0.3 * L.markerSize * k && o.size < 2.5 * L.markerSize * k);
+      // (from that square: over a wide area the lens bends the picture away from the affine fit)
+      const m0 = applyH(A2, L.centres[0]), m1 = applyH(A2, L.marker);
+      const mk = nearest(cs, { x: pts[0].x + m1.x - m0.x, y: pts[0].y + m1.y - m0.y }, 0.5 * L.size * k, (o) => !got.includes(o) && o.size > 0.3 * L.markerSize * k && o.size < 2.5 * L.markerSize * k);
       if (!mk) continue;
       const err = pts.reduce((s, p, i) => s + Math.hypot(applyH(A2, L.centres[i]).x - p.x, applyH(A2, L.centres[i]).y - p.y), 0);
       if (!best || err < best.err) best = { pts, err };
@@ -231,10 +247,12 @@ export function findSquares(img: Img, L: SquareLayout, prior?: (bed: Pt) => Pt):
   const { g, w, h } = grey(img, f);
   // the brightness around a mark, over a box well larger than a square (a square that fills the box hides itself)
   const radius = Math.max(8, Math.round(Math.min(w, h) / 8));
+  // on small pieces of scrap that box is mostly bed: look close by as well
+  const radii = L.piece ? [radius, Math.max(8, Math.round(radius / 2.5))] : [radius];
   const small = prior ? (p: Pt) => { const q = prior(p); return { x: (q.x + 0.5) / f - 0.5, y: (q.y + 0.5) / f - 0.5 }; } : undefined;
   let counted = 0;
-  for (const light of [true, false]) {
-    const cs = patches(g, w, h, light, radius);
+  for (const r of radii) for (const light of [true, false]) {
+    const cs = patches(g, w, h, light, r);
     counted = Math.max(counted, cs.filter((c) => c.fill > 0.42 && c.aspect < 1.7 && c.size >= 8).length);
     const pts = grid(cs, L, small);
     // back to the full picture's pixels

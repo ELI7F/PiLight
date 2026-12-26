@@ -17,6 +17,8 @@ export type Field =
   /** windows only: the user paints on the picture beside the fields, with one of these kinds of stroke */
   | (Base & { type: "brush"; value: Stroke[]; size: number; options: { value: string; label: string }[] })
   | { type: "note"; text: string }
+  /** panels only: PiLight keeps it, and the plugin only sees whether there is one */
+  | (Base & { type: "password" })
   /** panels only: pressing it runs the plugin's `press`; while the laser works only with `whileRunning` */
   | { type: "button"; id: string; label: string; hint: string; whileRunning: boolean };
 export interface Form { title: string; text: string; ok: string; fields: Field[] }
@@ -52,9 +54,9 @@ const readStrokes = (v: unknown, kinds: string[]): Stroke[] => {
 export const withStroke = (all: Stroke[], s: Stroke): Stroke[] => (all.length < MOST_STROKES && all.reduce((n, x) => n + x.points.length, s.points.length) <= 200_000 ? [...all, { ...s, points: s.points.slice(0, MOST_STROKE) }] : all);
 
 function field(v: unknown, buttons: boolean, brush: boolean): Field {
-  const type = oneOf((v as { type?: unknown } | null)?.type, "A field's type", ["number", "slider", "check", "choice", "text", "color", "note", ...(buttons ? ["button" as const] : []), ...(brush ? ["brush" as const] : [])]);
+  const type = oneOf((v as { type?: unknown } | null)?.type, "A field's type", ["number", "slider", "check", "choice", "text", "color", "note", ...(buttons ? ["button" as const, "password" as const] : []), ...(brush ? ["brush" as const] : [])]);
   if (type === "note") return { type, text: plain(object(v, "A note", ["type", "text"]).text, 300) };
-  const more = { number: ["min", "max", "step", "unit", "whole"], slider: ["min", "max", "step", "unit", "whole"], check: [], choice: ["options"], text: ["most"], color: [], button: ["whileRunning"], brush: ["options", "size"] }[type];
+  const more = { number: ["min", "max", "step", "unit", "whole"], slider: ["min", "max", "step", "unit", "whole"], check: [], choice: ["options"], text: ["most"], color: [], button: ["whileRunning"], password: [], brush: ["options", "size"] }[type];
   const o = object(v, "A field", ["type", "id", "label", "hint", "value", ...more]);
   if (typeof o.id !== "string" || !FIELD.test(o.id)) throw new No("A field's id is letters and numbers, starting with a letter.");
   const base = { id: o.id, label: plain(o.label, 60) || o.id, hint: plain(o.hint, 200) }, what = `${o.id}: `;
@@ -65,6 +67,7 @@ function field(v: unknown, buttons: boolean, brush: boolean): Field {
     const step = num(o.step ?? (whole || max - min > 20 ? 1 : 0.1), `${what}step`, 0.001), value = Math.min(max, Math.max(min, num(o.value ?? min, `${what}value`)));
     return { ...base, type, min, max, step, value: whole ? Math.round(value) : value, unit: o.unit === undefined ? "" : oneOf(o.unit, `${what}unit`, UNITS), whole };
   }
+  if (type === "password") return { ...base, type };
   if (type === "button") return { ...base, type, whileRunning: o.whileRunning === true };
   if (type === "check") return { ...base, type, value: o.value === true };
   if (type === "choice" || type === "brush") {
@@ -109,7 +112,7 @@ export function readForm(v: unknown): Form {
 export const valuesOf = (fields: Field[], saved?: unknown): Values => {
   const from = (saved && typeof saved === "object" ? saved : {}) as Record<string, unknown>;
   return Object.fromEntries(fields.flatMap((f): [string, Value][] => {
-    if (f.type === "note" || f.type === "button") return [];
+    if (f.type === "note" || f.type === "button" || f.type === "password") return [];
     const v = Object.prototype.hasOwnProperty.call(from, f.id) ? from[f.id] : undefined;
     if (f.type === "brush") { try { return [[f.id, readStrokes(v, f.options.map((o) => o.value))]]; } catch { return [[f.id, f.value]]; } }
     if (typeof v !== typeof f.value) return [[f.id, f.value]];

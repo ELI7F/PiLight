@@ -1,5 +1,6 @@
 // The fields, pictures and results plugins ask for, drawn by PiLight from plain data (lib/plugins/form.ts): in a plugin's
 // window, its panels and a layer's settings.
+import { useState } from "react";
 import { useStore } from "../lib/store";
 import { BRUSH, type Field, type Picture, type Preview, type Stroke, type Value, type Values } from "../lib/plugins/form";
 import { t } from "../lib/i18n";
@@ -7,20 +8,35 @@ import { PluginPicture, type Brush } from "./PluginPicture";
 import { displayDigits, toDisplay, unitLabel } from "../lib/units";
 import { Num, Select, Toggle } from "./fields";
 
-interface Props { fields: Field[]; values: Values; set: (id: string, v: Value) => void; /** a number still being typed */ typing?: (id: string, v: Value) => void; press?: (id: string, label: string) => void; /** buttons that are off */ off?: string[]; /** what the user paints with, in a window with a brush */ brush?: Brush; setBrush?: (b: Brush) => void }
+interface Props { fields: Field[]; values: Values; set: (id: string, v: Value) => void; /** a number still being typed */ typing?: (id: string, v: Value) => void; press?: (id: string, label: string) => void; /** buttons that are off */ off?: string[]; /** a password was typed, or taken out ("") */ password?: (id: string, text: string) => void; /** what the user paints with, in a window with a brush */ brush?: Brush; setBrush?: (b: Brush) => void }
 
-export const PluginFields = ({ fields, values, set, typing, press, off, brush, setBrush }: Props) => (
+export const PluginFields = ({ fields, values, set, typing, press, off, password, brush, setBrush }: Props) => (
   <div className="plugin-fields">
     {fields.map((x, i) => (
       <div key={i} className={x.type === "number" || x.type === "color" || x.type === "button" ? "half" : undefined}>
         {x.type === "note" ? <p className="muted-text">{x.text}</p>
           : x.type === "button" ? <button className="btn small" title={x.hint || undefined} disabled={off?.includes(x.id)} onClick={() => press?.(x.id, x.label)}>{x.label}</button>
+          : x.type === "password" ? <Password f={x} there={values[x.id] === true} set={(v) => password?.(x.id, v)} />
           : x.type === "brush" ? <Paint f={x} strokes={values[x.id] as Stroke[]} set={(v) => set(x.id, v)} brush={brush!} setBrush={setBrush!} />
           : <One f={x} value={values[x.id]} set={(v) => set(x.id, v)} typing={typing && ((v) => typing(x.id, v))} />}
       </div>
     ))}
   </div>
 );
+
+/** A password goes to PiLight when it's finished, and isn't shown again */
+function Password({ f, there, set }: { f: Field & { type: "password" }; there: boolean; set: (v: string) => void }) {
+  const [text, setText] = useState(""), done = () => { if (text) { set(text); setText(""); } };
+  return (
+    <label className="field" title={f.hint || undefined}>
+      <span className="field-label">{f.label}</span>
+      <span className="plugin-password">
+        <span className="field-input"><input type="password" autoComplete="new-password" maxLength={500} placeholder={there ? t("Saved. Type a new one to change it.") : ""} value={text} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") done(); }} /></span>
+        {there && <button className="btn small" onClick={(e) => { e.preventDefault(); setText(""); set(""); }}>{t("Remove")}</button>}
+      </span>
+    </label>
+  );
+}
 
 /** Which brush, how wide, and taking strokes back; the painting itself is on the picture */
 function Paint({ f, strokes, set, brush, setBrush }: { f: Field & { type: "brush" }; strokes: Stroke[]; set: (v: Stroke[]) => void; brush: Brush; setBrush: (b: Brush) => void }) {
@@ -42,7 +58,7 @@ function Paint({ f, strokes, set, brush, setBrush }: { f: Field & { type: "brush
   );
 }
 
-function One({ f, value, set, typing }: { f: Exclude<Field, { type: "note" | "button" | "brush" }>; value: Value; set: (v: Value) => void; typing?: (v: Value) => void }) {
+function One({ f, value, set, typing }: { f: Exclude<Field, { type: "note" | "button" | "brush" | "password" }>; value: Value; set: (v: Value) => void; typing?: (v: Value) => void }) {
   const u = useStore((s) => s.units), hint = f.hint || undefined;
   if (f.type === "number") {
     const fit = (n: number) => (f.whole ? Math.round(n) : n);
