@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 const MAX: usize = 30 * 1024 * 1024;
 
-fn picture_type(b: &[u8]) -> Option<&'static str> {
+pub(crate) fn picture_type(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(&[0xff, 0xd8, 0xff]) {
         Some("image/jpeg")
     } else if b.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -41,6 +41,11 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         ureq::Error::Status(c, _) => format!("The camera answered {c}. Check its address."),
         _ => "Couldn't reach the camera. Check its address, and that it's on and on the same network.".to_string(),
     })?;
+    read_picture(res, MAX, Duration::from_secs(40))
+}
+
+/// The picture in an answer, or the first one of a stream that never ends: at most `max` bytes, within `time`.
+pub(crate) fn read_picture(res: ureq::Response, max: usize, time: Duration) -> Result<Vec<u8>, String> {
     let kind = res.header("content-type").unwrap_or("").to_string();
     let boundary = kind
         .to_ascii_lowercase()
@@ -59,7 +64,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         if n == 0 {
             return Ok(out);
         }
-        if out.len() > MAX || t0.elapsed() > Duration::from_secs(40) {
+        if out.len() > max || t0.elapsed() > time {
             return Err("That address doesn't send a single picture.".into());
         }
     }

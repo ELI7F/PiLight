@@ -2029,6 +2029,7 @@ fn main() {
             net_camera::camera_url_photo,
             plugin_net::plugin_device,
             plugin_net::plugin_request,
+            plugin_net::plugin_picture,
             write_file_b64,
             library_load,
             library_save,

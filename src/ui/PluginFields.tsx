@@ -3,18 +3,18 @@
 import { useStore } from "../lib/store";
 import { BRUSH, type Field, type Picture, type Preview, type Stroke, type Value, type Values } from "../lib/plugins/form";
 import { t } from "../lib/i18n";
-import type { Brush } from "./PluginPicture";
+import { PluginPicture, type Brush } from "./PluginPicture";
 import { displayDigits, toDisplay, unitLabel } from "../lib/units";
 import { Num, Select, Toggle } from "./fields";
 
-interface Props { fields: Field[]; values: Values; set: (id: string, v: Value) => void; /** a number still being typed */ typing?: (id: string, v: Value) => void; press?: (id: string, label: string) => void; /** what the user paints with, in a window with a brush */ brush?: Brush; setBrush?: (b: Brush) => void }
+interface Props { fields: Field[]; values: Values; set: (id: string, v: Value) => void; /** a number still being typed */ typing?: (id: string, v: Value) => void; press?: (id: string, label: string) => void; /** buttons that are off */ off?: string[]; /** what the user paints with, in a window with a brush */ brush?: Brush; setBrush?: (b: Brush) => void }
 
-export const PluginFields = ({ fields, values, set, typing, press, brush, setBrush }: Props) => (
+export const PluginFields = ({ fields, values, set, typing, press, off, brush, setBrush }: Props) => (
   <div className="plugin-fields">
     {fields.map((x, i) => (
       <div key={i} className={x.type === "number" || x.type === "color" || x.type === "button" ? "half" : undefined}>
         {x.type === "note" ? <p className="muted-text">{x.text}</p>
-          : x.type === "button" ? <button className="btn small" title={x.hint || undefined} onClick={() => press?.(x.id, x.label)}>{x.label}</button>
+          : x.type === "button" ? <button className="btn small" title={x.hint || undefined} disabled={off?.includes(x.id)} onClick={() => press?.(x.id, x.label)}>{x.label}</button>
           : x.type === "brush" ? <Paint f={x} strokes={values[x.id] as Stroke[]} set={(v) => set(x.id, v)} brush={brush!} setBrush={setBrush!} />
           : <One f={x} value={values[x.id]} set={(v) => set(x.id, v)} typing={typing && ((v) => typing(x.id, v))} />}
       </div>
@@ -80,7 +80,8 @@ export const Pic = ({ p }: { p: Picture }) => {
 /** What a plugin says of a panel's values: its picture, results and a line of text */
 export const PluginResult = ({ p }: { p: Preview }) => (
   <>
-    {p.picture && <div className="plugin-form-picture"><Pic p={p.picture} /></div>}
+    {p.image ? <div className="plugin-form-picture photo" style={{ aspectRatio: `${p.image.width} / ${p.image.height}` }}><PluginPicture p={p} painting={null} /></div>
+      : p.picture && <div className="plugin-form-picture"><Pic p={p.picture} /></div>}
     {!!p.rows.length && <dl className="plugin-rows">{p.rows.map(([a, b], i) => <div key={i}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>}
     {(p.problem || p.note) && <div className={p.problem ? "plugin-warn" : "muted-text"}>{p.problem || p.note}</div>}
   </>

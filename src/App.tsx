@@ -1,4 +1,4 @@
-import { dropTaker } from "./lib/dropTarget";
+import { dropTaker, isPluginFile } from "./lib/dropTarget";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -286,7 +286,13 @@ export default function App() {
       // a dialog that takes files (the galvo calibration photo) gets them instead of the design
       const take = dropTaker();
       if (take) return take(e.payload.paths);
-      for (const p of e.payload.paths) await importFile(p);
+      // a plugin file goes to the Plugins window, which asks before anything is installed
+      const plugins = e.payload.paths.filter(isPluginFile);
+      if (plugins.length) {
+        if (!getState().pluginsOpen && document.querySelector(".modal-back")) showToast(t("Close the open window first, then drop the plugin again."), "error");
+        else setState((s) => ({ pluginsOpen: true, pluginFiles: [...s.pluginFiles, ...plugins] }));
+      }
+      for (const p of e.payload.paths) if (!isPluginFile(p)) await importFile(p);
     });
     // laser shortcuts (no menu for them; see LASER_KEYS)
     const laserKeys = (e: KeyboardEvent) => {

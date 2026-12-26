@@ -2,7 +2,7 @@
 // after a look at what it asks for: signed by PiLight, or any other after a warning.
 import { useEffect, useState } from "react";
 import { ask, open as openFile } from "@tauri-apps/plugin-dialog";
-import { setState, toast, useStore } from "../lib/store";
+import { getState, setState, toast, useStore } from "../lib/store";
 import { blockedIn, checkList, elsewhere, fetchListed, forgetDevice, installPlugin, readPluginFile, removePlugin, resumePlugins, setPluginOn, usePlugins, useWith, type Plugin } from "../lib/plugins/host";
 import { API } from "../lib/plugins/boot";
 import { PERMISSIONS, type Package } from "../lib/plugins/manifest";
@@ -41,8 +41,17 @@ export function PluginsDialog() {
   const [trouble, setTrouble] = useState<string | null>(null);
   const look = () => { setTrouble(null); checkList().catch((e) => setTrouble(e instanceof Error ? e.message : String(e))); };
   useEffect(() => { if (open && browse) look(); }, [open, browse]);
+  // files dropped on PiLight, each shown once the one before it is installed or cancelled
+  const dropped = useStore((s) => s.pluginFiles), [reading, setReading] = useState(false);
+  useEffect(() => {
+    if (!open || pick || reading || !dropped.length) return;
+    setReading(true);
+    readPluginFile(dropped[0])
+      .then((p) => { if (getState().pluginsOpen) setPick(p); }, (e) => toast(e instanceof Error ? e.message : String(e), "error"))
+      .finally(() => { setState((s) => ({ pluginFiles: s.pluginFiles.slice(1) })); setReading(false); });
+  }, [open, pick, reading, dropped]);
   if (!open) return null;
-  const close = () => { setPick(null); setState({ pluginsOpen: false }); };
+  const close = () => { setPick(null); setState({ pluginsOpen: false, pluginFiles: [] }); };
   const load = async () => {
     const path = await openFile({ multiple: false, filters: [{ name: t("PiLight plugin"), extensions: ["piplugin"] }] });
     if (typeof path !== "string") return;
@@ -175,7 +184,7 @@ export function PluginsDialog() {
           </div>
         )}
         <footer>
-          {!pick && !browse && <button className="btn" onClick={load}>{t("Load from File…")}</button>}
+          {!pick && !browse && <><button className="btn" onClick={load}>{t("Load from File…")}</button><span className="muted-text">{t("or drop a plugin file here")}</span></>}
           <span className="spacer" />
           {pick ? (
             <>

@@ -2,7 +2,8 @@
 // package may hold, and what the gate lets through. Run with `npm run test-plugins`.
 import { readFileSync } from "node:fs";
 import { Ended, Engine, LIMITS } from "../src/lib/plugins/engine";
-import { readDevices, readRequest } from "../src/lib/plugins/network";
+import { readDevices, readPictureRequest, readRequest } from "../src/lib/plugins/network";
+import { readFields, readPreview, redrawAfter } from "../src/lib/plugins/form";
 import { blockOf, readList, updateFor } from "../src/lib/plugins/online";
 
 let failed = 0, checks = 0;
@@ -220,6 +221,21 @@ const fails = (f: () => void) => { try { f(); return null; } catch (e) { return 
     check(c?.method === "network.request" && c.args[0] === "http://plug.local/" && c.args[1].method === "PUT", "a plugin asks PiLight for one");
     b.e.answer(c.id, true, '{"status":200,"type":"","text":"ok"}', true);
     check(b.logs.join() === "undefined undefined undefined,200 ok" && b.done[0]?.[1] === null, `and gets the answer, with nothing of its own to send with (${b.logs})`);
+    check(redrawAfter(null) === 200 && redrawAfter({ after: 1 }) === 1000 && redrawAfter({ after: 0.01 }) === 200 && [{ after: -1 }, { after: "1" }, { every: 1 }].every((o) => { try { redrawAfter(o); return false; } catch { return true; } }), "how soon a panel is asked again");
+    // a picture from one, such as a camera
+    const p = readPictureRequest(U, { size: 640, timeout: 3 });
+    check(p.size === 640 && p.request.method === "GET" && p.request.timeout === 3000 && p.request.body === null && readPictureRequest(U, undefined).size === 1024, "a request for a picture is read");
+    for (const o of [{ size: 5000 }, { size: 0 }, { size: "1" }, { method: "POST" }, { body: "x" }]) check((() => { try { readPictureRequest(U, o); return false; } catch { return true; } })(), `not for a picture: ${JSON.stringify(o)}`);
+    const d = await box(`pilight.panels.on("cam", { async draw() { const p = await pilight.network.picture("http://cam.local/jpg", { size: 64 }); return { image: p, note: p.width + " " + p.pixels.length }; } });`);
+    d.e.draw("cam", "{}");
+    const a = d.calls[0];
+    check(a?.method === "network.picture" && a.args[1].size === 64, "a plugin asks for a picture");
+    d.e.answer(a.id, true, '{"width":1,"height":2,"fullWidth":10,"fullHeight":20}', false, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer);
+    const v = d.calls[1];
+    check(v?.method === "panel.view" && v.pixels?.join() === "1,2,3,4,5,6,7,8" && v.args[1].note === "1 8" && !v.args[1].image.pixels, "and its panel shows it, its pixels as bytes");
+    check(readPreview(v.args[1], v.pixels).image?.pixels[7] === 8, "PiLight can draw it");
+    check(readFields([{ type: "button", id: "up", label: "Up" }, { type: "button", id: "stop", label: "Stop", whileRunning: true }], true).map((f) => f.type === "button" && f.whileRunning).join() === "false,true", "a panel's button is off during a job unless it says so");
+    check(readPreview({ off: ["up"] }).off.join() === "up" && readPreview(null).off.length === 0 && (() => { try { readPreview({ off: "up" }); return false; } catch { return true; } })(), "a panel says which of its buttons are off");
   }
   await (await import("./test-plugins-gate")).default(check);
   await (await import("./test-plugins-wasm")).default(check, wasm);

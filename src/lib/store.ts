@@ -136,6 +136,8 @@ export interface AppState {
   barcodeOpen: boolean;
   /** The Plugins window */
   pluginsOpen: boolean;
+  /** plugin files dropped on the window, for the Plugins window to show one after the other */
+  pluginFiles: string[];
   /** the main menu's keys by command id, for the current shortcut style (App sets it after set_shortcut_style) */
   menuKeys: Record<string, string>;
   /** every command's keyboard shortcuts (the style's, then the user's own; lib/shortcuts `effectiveKeys`) */
@@ -402,6 +404,7 @@ let state: AppState = {
   boxMakerOpen: false,
   barcodeOpen: false,
   pluginsOpen: false,
+  pluginFiles: [],
   menuKeys: {},
   keyMap: {},
   menuItems: [],

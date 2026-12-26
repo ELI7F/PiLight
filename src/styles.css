@@ -1626,6 +1626,7 @@ li.done .calibrate-num { background: color-mix(in srgb, #3c3 60%, var(--line)); 
 .plugin-form-picture path.fill { fill: var(--text); stroke: none; }
 .plugin-panel { display: flex; flex-direction: column; gap: 12px; padding: 12px; font-size: 13px; }
 .plugin-panel .plugin-form-picture { height: 180px; }
+.plugin-panel .plugin-form-picture.photo { height: auto; max-height: 60vh; padding: 0; overflow: hidden; }
 .plugin-panel > .by { font-size: 11px; }
 .plugin-rows { margin: 0; }
 .plugin-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }

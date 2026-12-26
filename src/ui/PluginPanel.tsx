@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useDock, type PaneId } from "../lib/dock";
 import { t } from "../lib/i18n";
-import { closePanel, layerHere, layerPlugins, openPanel, panelButtonsFor, paneOf, panelValues, pressPanel, runPluginCommand, setPanelValues, usePlugins } from "../lib/plugins/host";
+import { closePanel, layerHere, laserBusy, layerPlugins, openPanel, panelButtonsFor, paneOf, panelValues, pressPanel, runPluginCommand, setPanelValues, usePlugins } from "../lib/plugins/host";
 import { valuesOf } from "../lib/plugins/form";
 import { layerType, pluginSettings } from "../lib/plugins/layerShapes";
 import { useStore } from "../lib/store";
@@ -12,7 +12,7 @@ import { Toggle } from "./fields";
 import { PluginFields, PluginResult } from "./PluginFields";
 
 export function PluginPanel({ id }: { id: PaneId }) {
-  const s = usePlugins(), d = useDock(), at = paneOf(s, id);
+  const s = usePlugins(), d = useDock(), at = paneOf(s, id), busy = useStore(laserBusy);
   const plugin = at?.p.manifest.id ?? "", panel = at?.spec.id ?? "", stamp = at?.p.stamp, running = at?.p.running;
   // only while it's in view: a plugin isn't started for a tab behind another one
   const showing = d.top.active === id || d.bottom.active === id || d.floating.some((f) => f.id === id);
@@ -23,9 +23,10 @@ export function PluginPanel({ id }: { id: PaneId }) {
   }, [plugin, panel, stamp, running, showing]);
   if (!at) return null;
   const values = panelValues(at.p, panel), view = at.p.views[panel];
+  const off = at.spec.fields.flatMap((f) => (f.type === "button" && ((busy && !f.whileRunning) || view?.off.includes(f.id)) ? [f.id] : []));
   return (
     <div className="plugin-panel">
-      {!!at.spec.fields.length && <PluginFields fields={at.spec.fields} values={values} set={(f, v) => setPanelValues(plugin, panel, { ...values, [f]: v })} press={(b, label) => pressPanel(plugin, panel, b, label)} />}
+      {!!at.spec.fields.length && <PluginFields fields={at.spec.fields} values={values} off={off} set={(f, v) => setPanelValues(plugin, panel, { ...values, [f]: v })} press={(b, label) => pressPanel(plugin, panel, b, label)} />}
       {at.p.ended ? (
         <>
           <div className="plugin-warn">{t("{name} was stopped. {why}", { name: at.p.manifest.name, why: at.p.ended })}</div>
@@ -41,7 +42,7 @@ const SHOWN = 4;
 /** Plugins' buttons in one of PiLight's own panels: a row of their own at the bottom, away from Start and Stop */
 export function PanelButtons({ id }: { id: PaneId }) {
   const all = panelButtonsFor(usePlugins(), id), [more, setMore] = useState(false);
-  const some = useStore((s) => s.selection.length > 0), busy = useStore((s) => !!s.progress?.running || s.framing || !!s.upload);
+  const some = useStore((s) => s.selection.length > 0), busy = useStore(laserBusy);
   if (!all.length) return null;
   return (
     <div className="panel-buttons">

@@ -16,12 +16,12 @@ import { LIMITS } from "./engine";
 import { watch } from "./events";
 import { madeOf, madeSize } from "./made";
 import type { Item } from "../types";
-import { readForm, readPreview, readToolView, valuesOf, type Form, type Preview, type ToolView, type Values } from "./form";
+import { readForm, readPreview, readToolView, redrawAfter, valuesOf, type Form, type Preview, type ToolView, type Values } from "./form";
 import { carryOut, isWrite, laserOut, rate, type Caller } from "./gate";
 import { iconFile } from "./icon";
 import { plain } from "./check";
-import { WithPixels } from "./pictures";
-import { readDevices, readRequest } from "./network";
+import { pictures, WithPixels } from "./pictures";
+import { readDevices, readPictureRequest, readRequest, type NetRequest } from "./network";
 import { newer } from "../pidev/load";
 import { blockOf, readBlocked, readList, type Block, type Listed, type PluginList } from "./online";
 import { tryPlugins, whyWithout } from "./startup";
@@ -114,7 +114,7 @@ class Running implements Caller {
   private seq = 0;
   /** its open panels: whether one is being drawn, and has to be again */
   private panes = new Map<string, { asked: boolean; again: boolean }>();
-  private later = new Set<string>();
+  private later = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
   /** layers' shapes it was asked for */
   private shaping = new Map<number, { done: (v: unknown) => void; fail: (e: Error) => void }>();
   /** the tool being dragged with: whether a picture of it is on its way, and where the mouse has got to since */
@@ -204,9 +204,10 @@ class Running implements Caller {
         // answered when the user closes it; the plugin's other requests go on meanwhile
         if (method === "ui.form") { this.openForm(id, args); continue; }
         // a slow device doesn't hold up its other requests either
-        if (method === "network.request") {
-          void this.request(args).then((r) => [true, JSON.stringify(r)] as const, (e) => [false, e instanceof Error ? e.message : String(e)] as const)
-            .then(([ok, text]) => { if (this.worker) this.send({ do: "answer", id, ok, text, long: this.runs.size > 0 }); });
+        if (method === "network.request" || method === "network.picture") {
+          void this.request(method, args)
+            .then((r) => (r instanceof WithPixels ? { ok: true, text: JSON.stringify(r.value), pixels: r.pixels } : { ok: true, text: JSON.stringify(r) }), (e) => ({ ok: false, text: e instanceof Error ? e.message : String(e) }))
+            .then((a) => { if (this.worker) this.send({ do: "answer", id, ...a, long: this.runs.size > 0 }); });
           continue;
         }
         const r = await this.carry(method, args, pixels);
@@ -240,7 +241,7 @@ class Running implements Caller {
       return null;
     }
     if (method === "ui.preview") return this.previewed(args, pixels);
-    if (method === "panel.view") return this.drawn(args);
+    if (method === "panel.view") return this.drawn(args, pixels);
     if (method === "panel.values") {
       const [panel] = JSON.parse(args) as [string], p = find(this.id);
       if (!p?.manifest.panels.some((x) => x.id === panel)) throw new Error(`There's no panel ${plain(String(panel), 40)}.`);
@@ -248,11 +249,11 @@ class Running implements Caller {
     }
     if (method === "tool.view") return this.dragged(args);
     if (method === "panel.redraw") {
-      // five times a second at most, however often it asks
-      const [panel] = JSON.parse(args) as [string];
-      if (this.panes.has(panel) && !this.later.has(panel)) {
-        this.later.add(panel);
-        setTimeout(() => { this.later.delete(panel); if (this.worker) this.redraw(panel); }, 200);
+      // five times a second at most, however often it asks; `after` a while, if it likes: the soonest one counts
+      const [panel, options] = JSON.parse(args) as [string, unknown], wait = redrawAfter(options), now = performance.now(), due = this.later.get(panel);
+      if (this.panes.has(panel) && !(due && due.at <= now + wait)) {
+        clearTimeout(due?.timer);
+        this.later.set(panel, { at: now + wait, timer: setTimeout(() => { this.later.delete(panel); if (this.worker) this.redraw(panel); }, wait) });
       }
       return null;
     }
@@ -290,10 +291,11 @@ class Running implements Caller {
 
   // -------- devices on the network
 
-  private async request(args: string): Promise<unknown> {
-    if (!this.can("network.local")) throw new Error("network.request needs the permission network.local in plugin.json.");
+  private async request(method: "network.request" | "network.picture", args: string): Promise<unknown> {
+    if (!this.can("network.local")) throw new Error(`${method} needs the permission network.local in plugin.json.`);
     if (args.length > 1_000_000) throw new Error("That's too much data in one request.");
-    const [url, options] = JSON.parse(args) as unknown[], request = readRequest(url, options);
+    const [url, options] = JSON.parse(args) as unknown[], photo = method === "network.picture" ? readPictureRequest(url, options) : null;
+    const request: NetRequest = photo?.request ?? readRequest(url, options);
     if (this.sending >= 4) throw new Error("Four requests are under way already: wait for one to finish (await).");
     if (asksOften.busy(this.id)) throw new Error("Too many requests: 50 in 10 seconds at most.");
     this.sending++;
@@ -301,7 +303,10 @@ class Running implements Caller {
       const device = await invoke<string>("plugin_device", { url: request.url });
       await this.allow(device);
       const { machines, address } = getState();
-      return await invoke("plugin_request", { request, allowed: find(this.id)?.devices ?? [], lasers: [...machines.map((m) => m.address ?? ""), address ?? ""].filter(Boolean) });
+      const what = { request, allowed: find(this.id)?.devices ?? [], lasers: [...machines.map((m) => m.address ?? ""), address ?? ""].filter(Boolean) };
+      if (!photo) return await invoke("plugin_request", what);
+      const { pixels, ...size } = await pictures.open(await invoke<string>("plugin_picture", what), photo.size);
+      return new WithPixels(size, pixels);
     } finally {
       this.sending--;
     }
@@ -390,7 +395,7 @@ class Running implements Caller {
 
   private read(v: unknown, what: string, pixels: Uint8Array | null = null): Preview {
     try { return readPreview(v, pixels); } catch (e) { note(this.id, "error", `${what}: ${e instanceof Error ? e.message : String(e)}`); }
-    return { picture: null, image: null, rows: [], note: "", problem: "" };
+    return { picture: null, image: null, rows: [], note: "", problem: "", off: [] };
   }
 
   // -------- its panels
@@ -404,11 +409,11 @@ class Running implements Caller {
     this.send({ do: "draw", panel, json: JSON.stringify(panelValues(find(this.id)!, panel)) });
   }
   closePanel(panel: string) { this.panes.delete(panel); }
-  private drawn(args: string) {
+  private drawn(args: string, pixels: Uint8Array | null) {
     if (args.length > 2_000_000) throw new Error("The picture has too much detail.");
     const [panel, v] = JSON.parse(args) as [string, unknown], p = this.panes.get(panel), now = find(this.id);
     if (!p?.asked || !now) return null;
-    patch(this.id, { views: { ...now.views, [panel]: this.read(v, panel) } });
+    patch(this.id, { views: { ...now.views, [panel]: this.read(v, panel, pixels) } });
     // while a slider is dragged: the picture has time to be shown
     setTimeout(() => {
       p.asked = false;
@@ -708,9 +713,13 @@ export function setPanelValues(id: string, panel: string, v: Values) {
   saving = window.setTimeout(() => void save(), 1000);
 }
 let saving = 0;
+export const laserBusy = (s: ReturnType<typeof getState>) => !!s.progress?.running || s.framing || !!s.upload;
 export function pressPanel(id: string, panel: string, button: string, label: string) {
   const p = active().find((x) => x.manifest.id === id);
-  if (p) run(p).press(panel, button, label);
+  const f = p?.manifest.panels.find((x) => x.id === panel)?.fields.find((x) => x.type === "button" && x.id === button);
+  // the panel shows these off already: this is for a press that crossed with the change
+  if (!p || f?.type !== "button" || (laserBusy(getState()) && !f.whileRunning) || p.views[panel]?.off.includes(button)) return;
+  run(p).press(panel, button, label);
 }
 // ---------------------------------------------------------------- drawing tools and steps
 

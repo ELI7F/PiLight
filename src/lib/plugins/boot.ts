@@ -9,7 +9,7 @@ export const FUNCTIONS = {
   design: ["info", "list", "get", "add", "redraw", "reshape", "picture", "setPicture", "update", "remove", "select", "group", "combine", "offset", "addLayer"],
   laser: ["current", "list", "useWith"],
   ui: ["message", "form"],
-  network: ["request"],
+  network: ["request", "picture"],
 } as const;
 
 export const BOOT = `(function (hostCall, hostLog, hostDone, hostStep, hostNative, hostAsk, infoText) {
@@ -27,6 +27,12 @@ export const BOOT = `(function (hostCall, hostLog, hostDone, hostStep, hostNativ
     hostCall(id, method, stringify(args), bytes);
     waiting.set(id, { resolve, reject });
   });
+  // what to show, with its picture's pixels beside it
+  const view = (method, id, p) => {
+    // a picture from design.picture or network.picture can go in as it is
+    const { width, height, pixels } = p?.image ?? {}, bytes = bytesOf(pixels);
+    return bytes ? call(method, [id, { ...p, image: { width, height } }], bytes) : call(method, [id, p]);
+  };
   const show = (a) => { try { return typeof a === "string" ? a : a instanceof Error ? say(a) : stringify(a) ?? String(a); } catch { return String(a); } };
   const log = (kind) => (...a) => hostLog(kind, a.map(show).join(" "));
   const wants = (f) => { if (typeof f !== "function") throw new TypeError("Give a function to run."); };
@@ -36,7 +42,7 @@ export const BOOT = `(function (hostCall, hostLog, hostDone, hostStep, hostNativ
     // a panel: draw(values) says what's under its fields, press(button, values) runs when a button is pressed
     panels: {
       on(name, p) { wants(p?.draw ?? p?.press); panels.set(String(name), p); },
-      redraw(name) { return call("panel.redraw", [String(name)]); },
+      redraw(name, options) { return call("panel.redraw", [String(name), options ?? null]); },
       values(name) { return call("panel.values", [String(name)]); },
     },
     // a drawing tool: draw(at) says what to show while the mouse is dragged, done(at) runs when it's let go
@@ -103,14 +109,11 @@ export const BOOT = `(function (hostCall, hostLog, hostDone, hostStep, hostNativ
       for (const f of [...(listeners.get(name) ?? [])]) Promise.resolve().then(() => f(data)).catch((e) => hostLog("error", name + ": " + say(e)));
     },
     preview(id, text) {
-      const f = previews.get(id), tell = (p) => {
-        const { pixels, ...image } = p?.image ?? {}, bytes = bytesOf(pixels);
-        return bytes ? call("ui.preview", [id, { ...p, image }], bytes) : call("ui.preview", [id, p]);
-      };
+      const f = previews.get(id), tell = (p) => view("ui.preview", id, p);
       if (f) Promise.resolve().then(() => f(parse(text))).then((p) => tell(p ?? null)).catch((e) => tell({ problem: say(e) })).catch((e) => hostLog("error", "preview: " + say(e)));
     },
     draw(name, text) {
-      const f = panels.get(name)?.draw, tell = (p) => call("panel.view", [name, p]);
+      const f = panels.get(name)?.draw, tell = (p) => view("panel.view", name, p);
       Promise.resolve().then(() => f?.(parse(text))).then((p) => tell(p ?? null)).catch((e) => tell({ problem: say(e) })).catch((e) => hostLog("error", name + ": " + say(e)));
     },
     press(run, name, text) {

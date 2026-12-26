@@ -8,9 +8,6 @@ import type { ImageItem } from "../types";
 /** A result with a picture's pixels beside it: they go to the plugin as they are, not as JSON */
 export class WithPixels { constructor(readonly value: Record<string, unknown>, readonly pixels: ArrayBuffer) {} }
 
-/** the longest side of a picture that goes in or comes out, pixels */
-export const MOST_SIDE = 2048;
-
 export interface NewPicture { width: number; height: number; /** four bytes a pixel, or with `cut` one: how much of the old picture stays */ bytes: Uint8Array; cut: boolean }
 
 async function loaded(it: ImageItem): Promise<HTMLImageElement> {
@@ -27,13 +24,25 @@ function canvas(w: number, h: number) {
   return { c, g };
 }
 
+/** A copy of a picture with its longer side at most `size` pixels */
+function copy(el: HTMLImageElement, size: number) {
+  const fullWidth = el.naturalWidth, fullHeight = el.naturalHeight, k = Math.min(1, size / Math.max(fullWidth, fullHeight));
+  const width = Math.max(1, Math.round(fullWidth * k)), height = Math.max(1, Math.round(fullHeight * k)), { g } = canvas(width, height);
+  g.drawImage(el, 0, 0, width, height);
+  return { width, height, fullWidth, fullHeight, pixels: g.getImageData(0, 0, width, height).data.buffer as ArrayBuffer };
+}
+
 export const pictures = {
+  /** A picture that isn't in the design (a data URL), such as one from a camera on the network */
+  async open(url: string, size: number) {
+    const el = new Image();
+    el.src = url;
+    await el.decode().catch(() => { throw new No("The picture can't be read."); });
+    return copy(el, size);
+  },
   /** The picture with its longer side at most `size` pixels, as it was imported */
   async read(it: ImageItem, size: number) {
-    const el = await loaded(it), fullWidth = el.naturalWidth, fullHeight = el.naturalHeight, k = Math.min(1, size / Math.max(fullWidth, fullHeight));
-    const width = Math.max(1, Math.round(fullWidth * k)), height = Math.max(1, Math.round(fullHeight * k)), { g } = canvas(width, height);
-    g.drawImage(el, 0, 0, width, height);
-    return { width, height, fullWidth, fullHeight, pixels: g.getImageData(0, 0, width, height).data.buffer as ArrayBuffer };
+    return copy(await loaded(it), size);
   },
   /** Make the new picture and load it; gives its id. The old one stays, for Undo. */
   async write(it: ImageItem, p: NewPicture): Promise<string> {

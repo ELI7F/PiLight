@@ -23,3 +23,5 @@ export const oneOf = <T extends string>(v: unknown, what: string, all: readonly 
   if (!all.includes(v as T)) throw new No(`${what} must be ${all.join(", ")}.`);
   return v as T;
 };
+/** the longest side of a picture that goes to a plugin or comes from one, pixels */
+export const MOST_SIDE = 2048;

@@ -1,6 +1,6 @@
 // What a plugin may send to a device on the local network (the permission network.local): the request is checked here,
 // and where it goes in src-tauri/src/plugin_net.rs, which also sends it. The user allows each device (host.ts).
-import { No, num, object, oneOf, optional } from "./check";
+import { No, num, object, oneOf, optional, MOST_SIDE } from "./check";
 
 export interface NetRequest { url: string; method: string; headers: [string, string][]; body: string | null; timeout: number }
 
@@ -25,6 +25,11 @@ export function readRequest(url: unknown, options: unknown): NetRequest {
   if (o.body != null && method === "GET") throw new No("A GET request can't have a body.");
   if (typeof o.body === "string" && o.body.length > MOST_BODY) throw new No(`body can have ${MOST_BODY} characters at most.`);
   return { url, method, headers, body: (o.body as string | undefined) ?? null, timeout: Math.round((optional(o.timeout, (v) => num(v, "timeout", 0.1, 30)) ?? 10) * 1000) };
+}
+/** `pilight.network.picture(address, { headers, timeout, size })`; `size`: the longest side it comes back with */
+export function readPictureRequest(url: unknown, options: unknown): { request: NetRequest; size: number } {
+  const { size, ...rest } = object(options ?? {}, "The settings", ["headers", "timeout", "size"]);
+  return { request: readRequest(url, rest), size: optional(size, (v) => num(v, "size", 16, MOST_SIDE)) ?? 1024 };
 }
 /** The devices the user allowed, from the plugins' file */
 export const readDevices = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && /^[\w.\-[\]:]{1,300}$/.test(x)))].slice(0, 100) : []);

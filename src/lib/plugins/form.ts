@@ -17,8 +17,8 @@ export type Field =
   /** windows only: the user paints on the picture beside the fields, with one of these kinds of stroke */
   | (Base & { type: "brush"; value: Stroke[]; size: number; options: { value: string; label: string }[] })
   | { type: "note"; text: string }
-  /** panels only: pressing it runs the plugin's `press` */
-  | { type: "button"; id: string; label: string; hint: string };
+  /** panels only: pressing it runs the plugin's `press`; while the laser works only with `whileRunning` */
+  | { type: "button"; id: string; label: string; hint: string; whileRunning: boolean };
 export interface Form { title: string; text: string; ok: string; fields: Field[] }
 
 /** How a picture's lines look: PiLight picks the colors, so they fit the theme */
@@ -27,7 +27,7 @@ export interface Picture { width: number; height: number; shapes: { d: string; l
 /** A picture made of pixels, under the shapes */
 export interface Pixels { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }
 /** What the plugin says of the values as they are: a picture, a line under it, or why they can't be used */
-export interface Preview { picture: Picture | null; image: Pixels | null; rows: [string, string][]; note: string; problem: string }
+export interface Preview { picture: Picture | null; image: Pixels | null; rows: [string, string][]; note: string; problem: string; /** a panel's buttons that can't be pressed now */ off: string[] }
 
 const FIELD = /^[a-zA-Z][a-zA-Z0-9]{0,40}$/;
 const UNITS = ["mm", "%", "°", "×", "s"];
@@ -54,7 +54,7 @@ export const withStroke = (all: Stroke[], s: Stroke): Stroke[] => (all.length < 
 function field(v: unknown, buttons: boolean, brush: boolean): Field {
   const type = oneOf((v as { type?: unknown } | null)?.type, "A field's type", ["number", "slider", "check", "choice", "text", "color", "note", ...(buttons ? ["button" as const] : []), ...(brush ? ["brush" as const] : [])]);
   if (type === "note") return { type, text: plain(object(v, "A note", ["type", "text"]).text, 300) };
-  const more = { number: ["min", "max", "step", "unit", "whole"], slider: ["min", "max", "step", "unit", "whole"], check: [], choice: ["options"], text: ["most"], color: [], button: [], brush: ["options", "size"] }[type];
+  const more = { number: ["min", "max", "step", "unit", "whole"], slider: ["min", "max", "step", "unit", "whole"], check: [], choice: ["options"], text: ["most"], color: [], button: ["whileRunning"], brush: ["options", "size"] }[type];
   const o = object(v, "A field", ["type", "id", "label", "hint", "value", ...more]);
   if (typeof o.id !== "string" || !FIELD.test(o.id)) throw new No("A field's id is letters and numbers, starting with a letter.");
   const base = { id: o.id, label: plain(o.label, 60) || o.id, hint: plain(o.hint, 200) }, what = `${o.id}: `;
@@ -65,7 +65,7 @@ function field(v: unknown, buttons: boolean, brush: boolean): Field {
     const step = num(o.step ?? (whole || max - min > 20 ? 1 : 0.1), `${what}step`, 0.001), value = Math.min(max, Math.max(min, num(o.value ?? min, `${what}value`)));
     return { ...base, type, min, max, step, value: whole ? Math.round(value) : value, unit: o.unit === undefined ? "" : oneOf(o.unit, `${what}unit`, UNITS), whole };
   }
-  if (type === "button") return { ...base, type };
+  if (type === "button") return { ...base, type, whileRunning: o.whileRunning === true };
   if (type === "check") return { ...base, type, value: o.value === true };
   if (type === "choice" || type === "brush") {
     const options = list(o.options, `${what}options`, 300).map((x) => {
@@ -141,17 +141,22 @@ export function readToolView(v: unknown): ToolView {
   return { shapes: readShapes(o.shapes ?? []), note: plain(o.note, 100), problem: plain(o.problem, 200) };
 }
 
+/** `panels.redraw(id, { after })`: how long until then, in ms */
+export const redrawAfter = (options: unknown): number =>
+  Math.max(200, 1000 * num(object(options ?? {}, "The settings", ["after"]).after ?? 0, "after", 0, 3600));
+
 export function readPreview(v: unknown, pixels: Uint8Array | null = null): Preview {
-  if (v === null) return { picture: null, image: null, rows: [], note: "", problem: "" };
-  const o = object(v, "The preview", ["width", "height", "shapes", "image", "rows", "note", "problem"]);
+  if (v === null) return { picture: null, image: null, rows: [], note: "", problem: "", off: [] };
+  const o = object(v, "The preview", ["width", "height", "shapes", "image", "rows", "note", "problem", "off"]);
+  const off = list(o.off ?? [], "off", 40).map(String);
   const rows = list(o.rows ?? [], "rows", 50).map((r): [string, string] => { const [a, b] = list(r, "A row", 2); return [plain(String(a ?? ""), 60), plain(String(b ?? ""), 80)]; });
   let image: Pixels | null = null;
   if (o.image != null) {
     const i = object(o.image, "image", ["width", "height"]), width = num(i.width, "image.width", 1, 2048), height = num(i.height, "image.height", 1, 2048);
-    if (pixels?.length !== width * height * 4) throw new No("image needs a width, a height and pixels: four bytes for each. Only a window can show one.");
+    if (pixels?.length !== width * height * 4) throw new No("image needs a width, a height and pixels: four bytes for each.");
     image = { width, height, pixels: new Uint8ClampedArray(pixels.buffer as ArrayBuffer, pixels.byteOffset, pixels.length) };
   }
-  const said = { image, rows, note: plain(o.note, 200), problem: plain(o.problem, 200) };
+  const said = { image, rows, note: plain(o.note, 200), problem: plain(o.problem, 200), off };
   if (o.shapes === undefined) return { picture: null, ...said };
   return { picture: { width: num(o.width, "width", 0.001), height: num(o.height, "height", 0.001), shapes: readShapes(o.shapes) }, ...said };
 }

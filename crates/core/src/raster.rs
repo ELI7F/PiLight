@@ -11,6 +11,11 @@ pub struct GrayImage {
 
 pub type ImageStore = HashMap<String, GrayImage>;
 
+/// A picture file's width and height, from its start alone.
+pub fn picture_size(b: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
 /// Decode any supported bitmap (PNG, JPEG, BMP, GIF, TIFF, WebP) to gray,
 /// compositing transparency over white.
 pub fn decode_gray(bytes: &[u8]) -> Result<GrayImage, String> {

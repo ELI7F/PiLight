@@ -2,6 +2,8 @@
 //! and only to devices the user has allowed (src/lib/plugins/host.ts asks). What's here keeps them there: a local address
 //! that isn't one of the user's lasers, since many Wi-Fi lasers start with one request, and isn't this computer, where
 //! PiLight itself and other programs listen. Nothing is looked up or sent for an address on the internet.
+use crate::net_camera::{picture_type, read_picture};
+use base64::Engine;
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
@@ -9,6 +11,9 @@ use tauri::Url;
 
 /// The most a device may answer with, bytes.
 const MAX: usize = 1 << 20;
+/// The same for a picture, and the most pixels it can have: a small file can hold a picture that fills the memory.
+const MAX_PICTURE: usize = 10 << 20;
+const MAX_PIXELS: u64 = 50_000_000;
 /// Ports where lasers take plain commands, line by line: a request's text could be read as some.
 const LASER_PORTS: [u16; 6] = [23, 2323, 6688, 6699, 28900, 50200];
 /// Endings nobody can own on the internet, so looking up such a name tells no one anything.
@@ -134,18 +139,20 @@ fn whereabouts(host: &str, port: u16, lasers: &[String]) -> Result<Vec<SocketAdd
     Ok(at)
 }
 
-fn send(r: &Request, host: &str, port: u16, at: Vec<SocketAddr>) -> Result<Answer, String> {
+fn ask(r: &Request, host: &str, port: u16, at: Vec<SocketAddr>) -> Result<ureq::Response, String> {
     // it goes to the addresses that were checked, not to what the name says a moment later; and nowhere else from there
     let agent = ureq::AgentBuilder::new().redirects(0).try_proxy_from_env(false).timeout(Duration::from_millis(r.timeout.clamp(100, 30_000))).resolver(move |_: &str| Ok(at.clone())).build();
     let mut q = agent.request(&r.method, &r.url);
     for (k, v) in &r.headers {
         q = q.set(k, v);
     }
-    let who = named(host, port);
-    let res = match match &r.body { Some(b) => q.send_string(b), None => q.call() } {
-        Ok(x) | Err(ureq::Error::Status(_, x)) => x,
-        Err(ureq::Error::Transport(e)) => return Err(format!("{who} didn't answer: {e}")),
-    };
+    match match &r.body { Some(b) => q.send_string(b), None => q.call() } {
+        Ok(x) | Err(ureq::Error::Status(_, x)) => Ok(x),
+        Err(ureq::Error::Transport(e)) => Err(format!("{} didn't answer: {e}", named(host, port))),
+    }
+}
+fn send(r: &Request, host: &str, port: u16, at: Vec<SocketAddr>) -> Result<Answer, String> {
+    let (who, res) = (named(host, port), ask(r, host, port, at)?);
     let (status, kind) = (res.status(), res.header("content-type").unwrap_or("").chars().take(200).collect());
     let mut b = Vec::new();
     res.into_reader().take(MAX as u64 + 1).read_to_end(&mut b).map_err(|e| format!("{who} stopped answering: {e}"))?;
@@ -153,6 +160,21 @@ fn send(r: &Request, host: &str, port: u16, at: Vec<SocketAddr>) -> Result<Answe
         return Err(format!("{who} sent more than 1 MB."));
     }
     Ok(Answer { status, kind, text: String::from_utf8_lossy(&b).into_owned() })
+}
+
+/// A picture from a device (JPEG or PNG, or the first of an MJPEG stream), as a data URL.
+fn picture(r: &Request, host: &str, port: u16, at: Vec<SocketAddr>) -> Result<String, String> {
+    let (who, res) = (named(host, port), ask(r, host, port, at)?);
+    if res.status() != 200 {
+        return Err(format!("{who} answered {} instead of a picture.", res.status()));
+    }
+    let b = read_picture(res, MAX_PICTURE, Duration::from_millis(r.timeout)).map_err(|e| format!("{who}: {e}"))?;
+    let kind = picture_type(&b).ok_or_else(|| format!("{who} didn't send a picture (JPEG or PNG)."))?;
+    let (w, h) = pilight_core::raster::picture_size(&b).ok_or_else(|| format!("The picture from {who} can't be read."))?;
+    if w as u64 * h as u64 > MAX_PIXELS {
+        return Err(format!("The picture from {who} is too big: {w} x {h}."));
+    }
+    Ok(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
 }
 
 /// The device an address is for ("192.168.1.50:80"), which the user is asked about; an error if no plugin may reach it.
@@ -164,13 +186,21 @@ pub fn plugin_device(url: String) -> Result<String, String> {
 /// Do a plugin's request, if it's for one of the devices it's `allowed` and not for one of the user's `lasers`.
 #[tauri::command]
 pub async fn plugin_request(request: Request, allowed: Vec<String>, lasers: Vec<String>) -> Result<Answer, String> {
+    checked(request, allowed, lasers, send).await
+}
+/// The same for one that asks for a picture.
+#[tauri::command]
+pub async fn plugin_picture(request: Request, allowed: Vec<String>, lasers: Vec<String>) -> Result<String, String> {
+    checked(request, allowed, lasers, picture).await
+}
+async fn checked<T: Send + 'static>(request: Request, allowed: Vec<String>, lasers: Vec<String>, go: fn(&Request, &str, u16, Vec<SocketAddr>) -> Result<T, String>) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (_, host, port) = device(&request.url)?;
         if !allowed.contains(&named(&host, port)) {
             return Err("The user hasn't allowed that device.".into());
         }
         let at = whereabouts(&host, port, &lasers)?;
-        send(&request, &host, port, at)
+        go(&request, &host, port, at)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -269,5 +299,30 @@ mod tests {
         big.resize(MAX + 100, b'x');
         let (at, _) = serve(big);
         assert!(send(&r("GET", None), "plug.local", 80, vec![at]).err().unwrap().contains("1 MB"));
+    }
+
+    #[test]
+    fn a_picture_comes_whole() {
+        let ask = |reply: Vec<u8>| {
+            let r = Request { url: "http://cam.local/capture".into(), method: "GET".into(), headers: vec![], body: None, timeout: 3000 };
+            picture(&r, "cam.local", 80, vec![serve(reply).0])
+        };
+        let with = |head: &str, b: &[u8]| [format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\n").as_bytes(), b].concat();
+        // bytes that aren't text have to come through as they are
+        let jpg = include_bytes!("../../crates/core/assets/xf-preview.jpg");
+        let want = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg));
+        assert!(ask(with(&format!("Content-Type: image/jpeg\r\nContent-Length: {}", jpg.len()), jpg)).unwrap() == want);
+        // a stream's first one
+        let stream = [b"--f\r\nContent-Type: image/jpeg\r\n\r\n" as &[u8], jpg, b"\r\n--f\r\n"].concat();
+        assert!(ask(with("Content-Type: multipart/x-mixed-replace; boundary=f", &stream)).unwrap() == want);
+        assert!(ask(with("Content-Type: text/html\r\nContent-Length: 6", b"<html>")).unwrap_err().contains("didn't send a picture"));
+        assert!(ask(with("Content-Length: 6", &jpg[..6])).unwrap_err().contains("can't be read"));
+        assert!(ask(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n".to_vec()).unwrap_err().contains("answered 503"));
+        // a tiny file that says it's a huge picture
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\xea\x60\0\0\xea\x60\x08\0\0\0\0".to_vec();
+        let crc = png[12..].iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 }));
+        png.extend_from_slice(&(!crc).to_be_bytes());
+        png.extend_from_slice(b"\0\0\0\0IDAT");
+        assert!(ask(with(&format!("Content-Length: {}", png.len()), &png)).unwrap_err().contains("60000 x 60000"));
     }
 }

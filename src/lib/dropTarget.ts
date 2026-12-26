@@ -11,3 +11,5 @@ export function takeDrops(fn: (paths: string[]) => void): () => void {
     if (taker === fn) taker = null;
   };
 }
+
+export const isPluginFile = (path: string) => /\.piplugin$/i.test(path);

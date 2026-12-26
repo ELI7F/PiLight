@@ -13,9 +13,9 @@ import { workArea } from "../workArea";
 import { modeChoice } from "../layerMode";
 import { frameOf, intoPlace, madeOf, MOST_VALUES, type Made, type MadeBox } from "./made";
 import { projectTitle } from "./events";
-import { FAR, No, num, object, oneOf, optional, plain, type Args } from "./check";
+import { FAR, MOST_SIDE, No, num, object, oneOf, optional, plain, type Args } from "./check";
 import type { Permission } from "./manifest";
-import { MOST_SIDE, pictures, WithPixels } from "./pictures";
+import { pictures, WithPixels } from "./pictures";
 import type { ImageItem, Item, Layer, Machine, Path, ShapeSpec, VectorItem } from "../types";
 
 export interface Caller { id: string; name: string; can(p: Permission): boolean; /** it has this command */ has(command: string): boolean }
