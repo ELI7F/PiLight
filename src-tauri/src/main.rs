@@ -213,11 +213,18 @@ async fn trace_centerline(state: State<'_, AppState>, image_id: String, x: f64, 
 
 /// Trace a PNG rendered by the UI (used for text → vector outlines).
 #[tauri::command]
-fn trace_png(data: String, x: f64, y: f64, w: f64, h: f64, threshold: f32) -> R<Vec<Path>> {
-    let img = raster::decode_gray(&b64(&data)?)?;
-    let (sx, sy) = (w / img.w as f64, h / img.h as f64);
-    // text only: straightened by the pixel, however small the text (0.02 mm is several pixels of a 3 mm letter)
-    Ok(trace::trace(&img.data, img.w, img.h, threshold, 0.6, |px, py| Pt::new(x + px * sx, y + py * sy)))
+async fn trace_png(data: String, x: f64, y: f64, w: f64, h: f64, threshold: f32, tolerance: f64) -> R<Vec<Path>> {
+    // off the main thread: a paragraph takes a moment, and the window stood still for it (PiLight#226)
+    tauri::async_runtime::spawn_blocking(move || {
+        let img = raster::decode_gray(&b64(&data)?)?;
+        let (sx, sy) = (w / img.w as f64, h / img.h as f64);
+        // text only: straightened by the pixel, however small the text (0.02 mm is several pixels of a 3 mm letter)
+        let raw = trace::trace(&img.data, img.w, img.h, threshold, 0.6, |px, py| Pt::new(x + px * sx, y + py * sy));
+        // and curves through it, here rather than over to the page and back
+        Ok(pilight_core::fit::fit_paths(&raw, pilight_core::fit::FitOptions { tolerance, corner_angle: 45.0 }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Number of pages in a PDF / AI file.

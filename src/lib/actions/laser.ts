@@ -27,6 +27,7 @@ import { controllerChanges, parseDollars } from "../grblSettings";
 import { frameEnd, frameModeOn, frameMoves, galvoRotaryLoop, galvoRotaryShapes, laserZero, redDotFrame, shapeMoves, userOrigin, userOriginSet } from "../frame";
 import { takesGcode, focusMacro, macroLines, type Macro } from "../macros";
 import { chunkMm, nextChunks, type HoldPlan } from "../holdJog";
+import { textsDrawn } from "./text";
 import { advanceVars, hasVariableText, refreshVariableText } from "./production";
 import { heldToRanges } from "../pidev/layerFields";
 import { withPluginShapes } from "../plugins/layerShapes";
@@ -499,6 +500,7 @@ async function startJobNow() {
   if (s.framing && !(await endFrame(s.session))) return toast(t("The laser is still framing. Press Stop, then Start again."), "error");
   if (stopped()) return;
   if (!(await heightReady())) return;
+  await textsDrawn(); // words just typed
   if (hasVariableText()) await refreshVariableText(); // dates / times are "now"
   // the selection may have changed while that was asked or drawn
   if (noneSelected()) return;
@@ -656,6 +658,7 @@ export const frameJob = (opts: { laserOff?: boolean } = {}) => holdTab(() => fra
 
 async function frameJobNow(opts: { laserOff?: boolean }) {
   if (nestShowing() || pluginFocusing()) return;
+  await textsDrawn(); // words just typed
   const s = getState();
   if (!s.connected) return toast(t("Press Connect in the Laser panel first. To try it without the laser, choose View ▸ Virtual Laser."), "error");
   // Frame has a key (⌘F) as well as its button: never over a running job, which it would end

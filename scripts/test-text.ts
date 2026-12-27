@@ -26,7 +26,9 @@ function fakeCanvas() {
   const c = { width: 0, height: 0, getContext: () => ctx, toDataURL: () => { canvases.push({ font: ctx.font, width: c.width, height: c.height }); return "data:image/png;base64,"; } };
   return c;
 }
+let fail = false;
 const invoke = async (cmd: string, a: any) => {
+  if (cmd === "trace_png" && fail) throw new Error("no room");
   if (cmd === "trace_png") return [{ closed: true, pts: [{ x: a.x, y: a.y }, { x: a.x + a.w, y: a.y }, { x: a.x + a.w, y: a.y + a.h }, { x: a.x, y: a.y + a.h }] }];
   if (cmd === "fit_curves") return a.paths;
   if (cmd === "read_file_b64") { read.push(a.path); return PNG; }
@@ -117,6 +119,35 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
     };
     const [t10, t20] = [await tall(10), await tall(20)];
     check(t20 > t10 * 1.8, `text on a path changes size (${t10} → ${t20})`);
+  }
+
+  // a paragraph: only the line that changed is drawn again, and words are never lost (PiLight#226)
+  {
+    const A = await import("../src/lib/actions/text");
+    const { id } = await add({ text: "One line\nTwo lines\nThree lines" });
+    canvases = [];
+    await A.patchText(id, { content: "One line\nTwo lines\nThree lines more" });
+    check(canvases.length === 1, `one line drawn again (${canvases.length})`);
+    check(item(id).text.content.endsWith("lines more"), "the new words are in the design");
+    // finished, then opened again before it's drawn: the new words, not the old
+    const first = A.patchText(id, { content: "Alpha\nBeta" });
+    check(A.newestWords(id, item(id).text.content) === "Alpha\nBeta", "a text opened while it's being drawn has the new words");
+    const second = A.patchText(id, { content: "Alpha\nBeta\nGamma" });
+    await A.textsDrawn();
+    check(item(id).text.content === "Alpha\nBeta\nGamma", "the last edit wins, and waiting for texts waits for it");
+    await Promise.all([first, second]);
+    // moved while it's drawn: stays where it was put
+    const x = Math.min(...item(id).paths.flatMap((p: any) => p.pts.map((q: any) => q.x)));
+    const going = A.patchText(id, { content: "Delta\nEpsilon" });
+    const { updateItems } = await import("../src/lib/store");
+    updateItems([id], (o: any) => ({ ...o, paths: o.paths.map((p: any) => ({ ...p, pts: p.pts.map((q: any) => ({ x: q.x + 30, y: q.y })) })) }));
+    await going;
+    check(near(Math.min(...item(id).paths.flatMap((p: any) => p.pts.map((q: any) => q.x))), x + 30), "a text moved while it's drawn stays there");
+    // can't be drawn: said, and the words are kept for the next try
+    fail = true;
+    await A.patchText(id, { content: "Zeta" });
+    fail = false;
+    check(item(id).text.content === "Delta\nEpsilon" && A.newestWords(id, "") === "Zeta", "words that can't be drawn are kept");
   }
 
   // something that isn't "vertical" stays horizontal
