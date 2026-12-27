@@ -50,6 +50,7 @@ export function RotaryPanel() {
               <>
                 <Num label={r.kind === "chuck" ? t("Chuck steps per rotation") : t("Roller steps per rotation")} value={rotarySteps(r)} min={1} step={100} onChange={(v) => set(rotaryStepsPatch(r, v))} hint={t("Motor steps for one turn of the roller/chuck, incl. microstepping and gearing (from the rotary's manual)")} />
                 <Num label={t("Split size")} unit="mm" value={r.stripWidth ?? 5} min={0.5} step={1} onChange={(stripWidth) => set({ stripWidth })} hint={t("The design is burned in slices this wide (round the object), each across the middle of the field, turning the object between them. Smaller follows the curve more closely.")} />
+                <Num label={t("Split overlap")} unit="mm" value={r.stripOverlap ?? 0} min={0} max={(r.stripWidth ?? 5) / 2} step={0.05} onChange={(stripOverlap) => set({ stripOverlap })} hint={t("Engraves each split this much wider, so it overlaps the next. Try 0.1 to 0.3 mm if thin lines show where splits meet; 0 is off. The overlap is engraved twice.")} />
               </>
             )}
             {!galvo && r.axis === "y" && (

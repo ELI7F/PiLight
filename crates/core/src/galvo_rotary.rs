@@ -28,6 +28,16 @@ pub fn strip_width(m: &Machine) -> f64 {
     w.clamp(0.5, field.max(0.5))
 }
 
+/// How much neighboring strips overlap, mm: at most half a strip, and never so much that a strip leaves the field.
+/// Each strip is burned half of it wider at both edges; the turns stay one strip's width, so nothing changes size. It
+/// hides the thin gaps a rotary with a little play leaves (PiLight#218).
+pub fn strip_overlap(m: &Machine) -> f64 {
+    let w = strip_width(m);
+    let field = if m.rotary.front_to_back { m.bed_w } else { m.bed_h };
+    let o = m.rotary.strip_overlap;
+    if o.is_finite() { o.clamp(0.0, (w / 2.0).min((field - w).max(0.0))) } else { 0.0 }
+}
+
 /// The job with x and y swapped (an object lying front to back is cut as if it lay left to right).
 fn swapped(job: &Job) -> Job {
     let mut j = job.clone();
@@ -95,6 +105,7 @@ fn strips_across(job: &Job, m: &Machine, centre: f64) -> Vec<Strip> {
         return vec![];
     }
     let w = strip_width(m);
+    let extra = strip_overlap(m) / 2.0;
     let k = steps_per_mm(m);
     let n = (((bottom - top) / w).ceil() as usize).max(1);
     let mut out = Vec::new();
@@ -106,8 +117,12 @@ fn strips_across(job: &Job, m: &Machine, centre: f64) -> Vec<Strip> {
         let shift = centre - (a + w / 2.0);
         let mut sections = Vec::new();
         for s in &job.sections {
-            let moves = clip(s, job.start, a, b, shift);
+            let mut moves = clip(s, job.start, a, b, shift);
+            // a strip with nothing of its own isn't burned for its neighbors' edges
             if !moves.is_empty() {
+                if extra > 0.0 {
+                    moves = clip(s, job.start, a - extra, b + extra, shift);
+                }
                 sections.push(Section { layer: s.layer.clone(), moves: moves.into(), depth: s.depth, repeat: s.repeat });
             }
         }
@@ -215,6 +230,36 @@ mod tests {
         assert_eq!(s.iter().map(|st| st.turn).collect::<Vec<_>>(), vec![0, -320, -320]);
         // x is only turned round
         assert!(s.iter().flat_map(|st| st.job.sections[0].moves.iter()).all(|m| m.x == 90.0));
+    }
+
+    #[test]
+    fn strips_overlap_without_changing_the_turns_or_the_size() {
+        let mut m = galvo();
+        let line = job(vec![rapid(50.0, 100.0), burn(50.0, 125.0)]);
+        let plain = strips(&line, &m);
+        m.rotary.strip_overlap = 0.4;
+        let s = strips(&line, &m);
+        let span = |st: &Strip| {
+            let v = st.job.sections[0].moves.list();
+            (v[0].y, v[v.len() - 1].y)
+        };
+        let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+        // only the edges where two strips meet move, by half the overlap each; the design's own ends stay
+        assert!(near(span(&s[0]), (75.0, 64.8)), "{:?}", span(&s[0]));
+        assert!(near(span(&s[1]), (75.2, 64.8)), "{:?}", span(&s[1]));
+        assert!(near(span(&s[2]), (75.2, 70.0)), "{:?}", span(&s[2]));
+        assert_eq!(s.iter().map(|st| st.turn).collect::<Vec<_>>(), plain.iter().map(|st| st.turn).collect::<Vec<_>>());
+        // a row just past an empty strip's edge doesn't add a strip
+        let rows = job(vec![rapid(10.0, 0.0), burn(30.0, 0.0), rapid(10.0, 30.1), burn(30.0, 30.1)]);
+        assert_eq!(strips(&rows, &m).len(), 2);
+        // never more than half a strip, nor less than none
+        m.rotary.strip_overlap = 50.0;
+        assert_eq!(strip_overlap(&m), 5.0);
+        m.rotary.strip_overlap = -1.0;
+        assert_eq!(strip_overlap(&m), 0.0);
+        m.rotary.strip_overlap = 5.0;
+        m.rotary.strip_width = 140.0; // the whole field: no room for more
+        assert_eq!(strip_overlap(&m), 0.0);
     }
 
     #[test]
