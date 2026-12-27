@@ -54,6 +54,11 @@ same laser as before, for every power. Where the data came from:
   - Atomstack A10 Pro: confirmed by an owner, 2026-12-23.
   - NEJE Master 3 Max: confirmed by an owner over USB, 2026-12-25.
   - Monport Mega S: confirmed by an owner over USB, 2026-12-26.
+  - Longer B1, 30 W: an owner's laser test over USB, all five steps, 2026-12-27 (confirmed before by others).
+  - Carverall A1 Pro (10 W, new): an owner's laser test over USB, all five steps, 2026-12-27. The work area is what the
+    laser itself reports; it homes to the front left.
+  - Creality CR-Laser Falcon: confirmed by owners over USB, the 10 W for engraving and cutting, 2026-12-26.
+  - Sculpfun V12, 200 mm lens: confirmed by an owner over USB, 2026-12-26. The 70 mm lens hasn't been tried.
   - OMTech Pronto 75: an owner's laser test over USB, all five steps, 2026-12-26, with zero at the rear left.
 - FLUX Beambox (2026-12-25): the baud rate, work area, origin and start and end G-code from FLUX's LightBurn device file, posted
   by an owner. FLUX's own site wasn't read. Not tried with PiLight yet.

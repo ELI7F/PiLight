@@ -998,7 +998,9 @@ for (const name of ["F1 / F1 Ultra", "F2", "F2 Ultra", "F2 Ultra UV"]) {
   const ms = LASER_CATALOG.find((c) => c.maker === "Sculpfun")!.models;
   const of = (name: string) => ms.filter((x) => x.model === name || x.model.startsWith(`${name} (`) || x.model.startsWith(`${name},`));
   const set = (x: (typeof ms)[number]) => fromCatalog(profiles, "Sculpfun", x, x.powers[0] ?? 5)!;
-  for (const n of ["G20", "G60 MOPA", "V12"]) {
+  const v12 = of("V12");
+  ok(v12.length === 2 && v12.every((x) => !!x.verified === x.model.includes("200") && set(x).controller === "bsl"), "Sculpfun V12: BSL galvo, only the 200 mm lens verified");
+  for (const n of ["G20", "G60 MOPA"]) {
     ok(of(n).length > 0 && of(n).every((x) => !x.verified && set(x).controller === "bsl" && set(x).motion === "galvo"), `Sculpfun ${n}: BSL galvo, unverified`);
   }
   ok(set(of("G20")[0]).galvo!.galvo2.reverse && !set(of("G20")[0]).galvo!.galvo2IsX && set(of("V12")[0]).galvo!.galvo2IsX, "Sculpfun's own mirror settings: G20 and V12");
