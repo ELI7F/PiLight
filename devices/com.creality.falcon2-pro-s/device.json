@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.creality.falcon2-pro-s",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "manufacturer": "Creality",
   "model": "Falcon2 Pro S",
   "author": "PiLight",
@@ -9,5 +9,6 @@
   "verified": true,
   "laser": { "kind": "diode", "motion": "gantry", "watts": [22, 40], "workArea": { "x": 355, "y": 390 }, "features": { "zAxis": true, "camera": true } },
   "driver": { "id": "grbl" },
-  "connect": { "start": "usb", "usb": {}, "wifi": {}, "ethernet": {} }
+  "connect": { "start": "usb", "usb": {}, "wifi": {}, "ethernet": {} },
+  "macros": [{ "id": "creality-focus", "focus": true, "name": "Autofocus", "gcode": "$HZ1" }]
 }

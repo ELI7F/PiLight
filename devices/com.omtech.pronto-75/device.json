@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.pronto-75",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "manufacturer": "OMTech",
   "model": "Pronto 75",
   "author": "PiLight",
@@ -11,7 +11,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [150],
-    "workArea": { "x": 1600, "y": 1000, "origin": "rearLeft" }
+    "workArea": { "x": 1600, "y": 1000, "origin": "rearLeft" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",

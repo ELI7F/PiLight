@@ -210,7 +210,10 @@ check(!(await takeLaser("tcp", "192.168.1.9:23", laser("other", "Other"))) && ge
   const zm = { ...laser("z", "Z"), controller: "grbl", family: "", motion: "gantry", zAxis: true, zReverse: false } as Machine;
   check(zLine(zm, 1) === "$J=G91 G21 Z1.000 F600" && zLine(zm, -0.1) === "$J=G91 G21 Z-0.100 F600", "Z up and down");
   check(zLine({ ...zm, zReverse: true }, 1) === "$J=G91 G21 Z-1.000 F600", "Reverse Z turns the buttons round");
-  check(canJogZ(zm) && !canJogZ({ ...zm, zAxis: false }) && !canJogZ({ ...zm, motion: "galvo" }) && !canJogZ({ ...zm, controller: "ruida" }) && !canJogZ(null), "Z buttons only with a motorized Z on GRBL");
+  check(canJogZ(zm) && !canJogZ({ ...zm, zAxis: false }) && !canJogZ({ ...zm, motion: "galvo" }) && !canJogZ(null), "Z buttons only with a motorized Z on GRBL");
+  const bsl = { ...zm, zAxis: false, autoFocus: true, controller: "bsl", motion: "galvo" } as Machine, ru = { ...zm, zAxis: false, controller: "ruida" } as Machine;
+  check(canJogZ(bsl) && !canJogZ({ ...bsl, autoFocus: false }) && !canJogZ({ ...bsl, controller: "bjjcz" }), "and on a BSL galvo with auto focus");
+  check(!canJogZ(ru) && canJogZ({ ...ru, autoFocus: true }) && canJogZ({ ...ru, zAxis: true }), "and on a Ruida with auto focus or a motorized Z");
   const { openLightBurn } = await import("../src/lib/actions/lightburn");
   const { autosaveTick, offerRecovery, saveProject } = await import("../src/lib/actions/project");
   const front = () => tabLabels().find((l) => l.id === getState().tabId)!;

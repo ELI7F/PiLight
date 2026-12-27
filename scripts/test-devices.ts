@@ -645,14 +645,16 @@ writeFileSync(join(root, "target/catalog-machines.json"), JSON.stringify(LASER_C
 // (the old checks, as they were in src/lib/actions/laser.ts and the UI before 2026-12-06)
 {
   type S = { machine: Machine; connKind: string };
+  const capsAuto = (m: Machine) => !!m.autoFocus && (m.controller === "bsl" || m.controller === "ruida");
   const ownFocus = (m: Machine) => m.controller === "xtool" && m.family === "xtool-v2";
   const old = {
     canMeasureHeight: (m: Machine) => ownFocus(m) && (!!xtoolProfileFor(m) || m.motion === "galvo" || m.options?.focus === "bedLift"),
     measureKind: (m: Machine) => (m.motion === "galvo" ? "center" : m.options?.focus === "bedLift" ? "bedLift" : xtoolProfileFor(m) ? "atPoint" : "none"),
     cameraFromDriver: (m: Machine) => !!xtoolProfileFor(m) || (m.controller === "xtool" && m.family === "xtool-v2"),
-    autoFocusMatters: (m: Machine) => m.controller === "bsl",
+    // (and since 2026-12-27 a Ruida's own)
+    autoFocusMatters: (m: Machine) => m.controller === "bsl" || m.controller === "ruida",
     // (since 2026-12-27 on the Virtual Laser too)
-    canAutoFocus: (s: S) => (s.connKind === "usb-galvo" || s.connKind === "virtual") && s.machine.controller === "bsl" && !!s.machine.autoFocus,
+    canAutoFocus: (s: S) => capsAuto(s.machine) && (s.connKind === "usb-galvo" || s.connKind === "virtual" || (s.connKind === "serial" && s.machine.controller === "ruida")),
     // …and since 2026-12-17 a Ruida on its USB cable (a serial port), as on the network
     upload: (s: S) => s.connKind === "xtool-v2" || s.connKind === "xtool-wifi" || (s.connKind === "serial" && s.machine.controller === "ruida"),
     buttonResumes: (s: S) => s.connKind === "xtool-v2",
@@ -1367,11 +1369,15 @@ for (const name of ["F1 / F1 Ultra", "F2", "F2 Ultra", "F2 Ultra UV"]) {
   // G-code lasers with auto focus: the macro that starts it is the Focus button, and it never turns the laser on
   {
     const by = LASER_CATALOG.flatMap((c) => c.models.map((x) => [`${c.maker} ${x.model}`, fromCatalog(profiles, c.maker, x, x.powers[0])!] as const)).filter(([, x]) => focusMacro(x));
-    for (const n of ["WeCreat Vision", "Acmer X1", "TwoTrees TS2", "Monport"]) ok(by.some(([x]) => x.toLowerCase().startsWith(n.toLowerCase())), `${n} has a Focus button`);
+    for (const n of ["WeCreat Vision", "WeCreat Vista", "Acmer X1", "TwoTrees TS2", "Monport", "Creality Falcon A1C", "Creality Falcon2 Pro S", "IKIER K1", "Atezr L2", "Atomstack A70", "xTool S1"]) ok(by.some(([x]) => x.toLowerCase().startsWith(n.toLowerCase())), `${n} has a Focus button`);
     ok(by.length >= 10 && by.every(([, x]) => x.macros!.filter((y) => y.focus).length === 1), `one focus macro each (${by.length})`);
     const ts2 = by.find(([x]) => /TS2/.test(x))![1];
     ok(focusMacro({ ...ts2, macros: [{ id: "x", name: "x", gcode: "M3 S10", focus: true }] }) === undefined, "a macro that turns the laser on is never the Focus button");
     ok(focusMacro({ ...ts2, controller: "bjjcz", macros: ts2.macros } as Machine) === undefined, "nor on a laser that takes no G-code");
+    // a Ruida does it itself, on the lasers whose makers say they have the sensor
+    const rd = LASER_CATALOG.flatMap((c) => c.models.map((x) => fromCatalog(profiles, c.maker, x, x.powers[0])!)).filter((x) => x.controller === "ruida");
+    ok(rd.filter((x) => x.autoFocus).length >= 30 && rd.some((x) => !x.autoFocus), `Ruida lasers with auto focus (${rd.filter((x) => x.autoFocus).length} of ${rd.length})`);
+    ok(rd.every((x) => linkCaps({ connKind: "ruida", machine: x }).autoFocus === !!x.autoFocus), "and only those have a Focus button");
   }
   const b6 = { ...find("ComMarker", "B6"), zAxis: true };
   ok(!layerFieldsFor(b6).has("zStep") && !layerFieldsFor(b6).has("zOffset"), "a JCZ galvo doesn't show Z fields that would do nothing");

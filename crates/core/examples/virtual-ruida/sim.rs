@@ -34,6 +34,8 @@ pub struct State {
     pos: (f64, f64),
     going: Option<((f64, f64), (f64, f64), Instant, f64)>,
     speed: f64,
+    /// µm; auto focus takes Z from here to there, from then on
+    focusing: Option<(f64, f64, Instant)>,
     receiving: Option<(Option<String>, Vec<u8>)>,
     store: bool,
 }
@@ -47,6 +49,10 @@ impl State {
             }
             None => self.pos,
         }
+    }
+    /// Z, at 10 mm/s while it focuses
+    pub fn z(&self) -> f64 {
+        self.focusing.map_or(0.0, |(a, b, t)| (a + t.elapsed().as_secs_f64() * 10_000.0).min(b))
     }
     fn moving(&self) -> bool {
         self.going.is_some_and(|(_, _, t, s)| t.elapsed().as_secs_f64() < s)
@@ -113,6 +119,7 @@ impl State {
                     MEM_STATUS => (if self.running() { STATUS_JOB } else { 0 }) | (if self.moving() { STATUS_MOVING } else { 0 }),
                     MEM_X => x.round() as i64,
                     MEM_Y => y.round() as i64,
+                    MEM_Z => self.z().round() as i64,
                     MEM_BED_X => (bed.0 * 1000.0) as i64,
                     MEM_BED_Y => (bed.1 * 1000.0) as i64,
                     MEM_CARD => 0x6510_6510,
@@ -128,11 +135,15 @@ impl State {
                 match k {
                     1 => {
                         (self.run_until, self.paused) = (None, false);
+                        let z = self.z();
+                        self.focusing = Some((z, z, Instant::now()));
                         self.pos = self.at();
                         self.going = None;
                     }
                     2 => self.paused = true,
                     3 => self.paused = false,
+                    // Z only: the "moving" bit stays off, the harder case for whoever waits for it
+                    0x2E => self.focusing = Some((self.z(), 20_000.0, Instant::now())),
                     0x2A => {
                         self.speed = 100_000.0;
                         self.go(0.0, 0.0)

@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.wecreat.vista",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "manufacturer": "WeCreat",
   "model": "Vista",
   "author": "PiLight",
@@ -44,7 +44,7 @@
     "usb": {}
   },
   "macros": [
-    {
+    { "id": "wecreat-focus", "focus": true, "name": "Autofocus", "gcode": "M130" }, {
       "id": "wecreat-reddot",
       "name": "Red dot on",
       "gcode": "M21S1"

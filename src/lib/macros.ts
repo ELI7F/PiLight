@@ -114,8 +114,9 @@ export function checkMacro(gcode: string): MacroCheck {
  *  Macros, moving the head to a place, and framing with a faint beam are for these. */
 export const takesGcode = (m: Machine | null) => !!m && (capsFor(m).grblCommands || capsFor(m).typedGcode || !!m.virtualLaser);
 
-/** The macro that starts a G-code laser's auto focus, if it has one with something to send. Never one that turns the laser on. */
-export const focusMacro = (m: Machine | null) => (takesGcode(m) ? m!.macros?.find((x) => x.focus && macroLines(x.gcode).length && !checkMacro(x.gcode).fires) : undefined);
+/** The macro that starts a G-code laser's auto focus, if it has one with something to send. Never one that turns the laser on.
+ *  An xTool S1 takes G-code lines too, though it has no Macros list. */
+export const focusMacro = (m: Machine | null) => (takesGcode(m) || capsFor(m).gcodeJobs ? m!.macros?.find((x) => x.focus && macroLines(x.gcode).length && !checkMacro(x.gcode).fires) : undefined);
 
 /** The list a laser without macros of its own starts from (macros.json from before 2026-12-03, or the defaults). */
 export async function loadMacros(): Promise<Macro[]> {

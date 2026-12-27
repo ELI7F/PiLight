@@ -12,7 +12,7 @@ import { ShareLaserDialog } from "./ShareLaser";
 import { unverifiedModel } from "../lib/laserCatalog";
 import { sendWorks } from "../lib/verifyLaser";
 import { simulating } from "../lib/connKinds";
-import { backUpLaser, openLaserTest, readDollars, readSensor } from "../lib/actions";
+import { backUpLaser, canJogZ, openLaserTest, readDollars, readSensor } from "../lib/actions";
 import { FRAME_POWER_MAX, finishOf, framePowerPct } from "../lib/frame";
 import { controllerPatch } from "../lib/controllerPatch";
 import { takesGcode } from "../lib/macros";
@@ -262,11 +262,12 @@ function MachinePage({ m, up }: DeviceTabProps) {
           <h3>{t("Features")}</h3>
           {/* only switches that change something on this device */}
           {capsFor(m).autoFocusSetting ? (
-            <Toggle label={t("Auto focus")} value={!!m.autoFocus} onChange={(autoFocus) => up({ autoFocus })} hint={t("The device can find its own focus: a Focus button appears next to Frame when it's connected over USB")} />
+            <Toggle label={t("Auto focus")} value={!!m.autoFocus} onChange={(autoFocus) => up({ autoFocus })} hint={t("The device can find its own focus: a Focus button appears under Start when it's connected")} />
           ) : capsFor(m).measure !== "none" ? (
             <div className="feature-note muted-text">{t("Measures the material and focuses itself (Measure, in the Laser pane)")}</div>
           ) : null}
-          {capsFor(m).autoFocusSetting && m.autoFocus && m.galvo && <FocusDistance m={m} up={up} />}
+          {capsFor(m).autoFocusSetting && m.autoFocus && capsFor(m).galvoCard && <FocusDistance m={m} up={up} />}
+          {capsFor(m).autoFocusSetting && m.autoFocus && !capsFor(m).galvoCard && <div className="muted-text">{t("Only for a laser with a focus sensor at its nozzle: without one, nothing stops the bed on its way up.")}</div>}
           {capsFor(m).camera !== "none" ? (
             <div className="feature-note muted-text">{t("Camera: Internal")}</div>
           ) : (
@@ -357,9 +358,9 @@ function MotionPage({ m, up }: DeviceTabProps) {
           <h3>{t("Z axis")}</h3>
           <div className="row">
             {capsFor(m).jobZ
-              ? <Toggle label={t("Motorized Z (head or bed)")} value={m.zAxis} onChange={(zAxis) => up({ zAxis })} hint={t("Lets layers set a focus offset and step down each pass. Moves are relative to {v}", { v: String(m.options?.jobZ === "focus" ? t("where the laser focused when you last pressed Measure") : t("wherever focus is when the job starts")) }) + (capsFor(m).grblCommands || capsFor(m).typedGcode ? `. ${t("The Move pane also gets Z up and down buttons")}` : "")} />
+              ? <Toggle label={t("Motorized Z (head or bed)")} value={m.zAxis} onChange={(zAxis) => up({ zAxis })} hint={t("Lets layers set a focus offset and step down each pass. Moves are relative to {v}", { v: String(m.options?.jobZ === "focus" ? t("where the laser focused when you last pressed Measure") : t("wherever focus is when the job starts")) }) + (capsFor(m).jogZ && !capsFor(m).galvoCard ? `. ${t("The Move pane also gets Z up and down buttons")}` : "")} />
               : <div className="muted-text">{t("PiLight can't move this device's Z during a job yet.")}</div>}
-            {m.zAxis && capsFor(m).jobZ && !capsFor(m).galvoCard && m.options?.jobZ !== "focus" && <Toggle label={t("Reverse Z")} value={m.zReverse} onChange={(zReverse) => up({ zReverse })} hint={t("Turn on if going deeper into the material is +Z on this machine (the bed moves up), rather than −Z (the head moves down)")} />}
+            {(m.zAxis || canJogZ(m)) && capsFor(m).jobZ && !capsFor(m).galvoCard && m.options?.jobZ !== "focus" && <Toggle label={t("Reverse Z")} value={m.zReverse} onChange={(zReverse) => up({ zReverse })} hint={t("Turn on if going deeper into the material is +Z on this machine (the bed moves up), rather than −Z (the head moves down)")} />}
           </div>
           {m.zAxis && m.galvo && capsFor(m).jobZ && capsFor(m).galvoCard && (
             <Num label={t("Z steps per mm")} value={m.galvo.zStepsPerMm ?? 0} min={0} step={10} onChange={(zStepsPerMm) => up({ galvo: { ...m.galvo!, zStepsPerMm } })} hint={t("How many motor steps move the head 1 mm. 0 = not known: PiLight then won't run a job that steps Z. A wrong value moves the head the wrong distance, so try it with a small step, high above the material")} />

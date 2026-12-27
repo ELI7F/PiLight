@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.pro-3655",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Pro 3655",
   "author": "PiLight",
@@ -10,7 +10,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [130, 150],
-    "workArea": { "x": 1400, "y": 900, "origin": "rearRight" }
+    "workArea": { "x": 1400, "y": 900, "origin": "rearRight" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",

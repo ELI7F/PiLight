@@ -67,6 +67,8 @@ export interface DriverCaps {
   bedZ?: number;
   /** the laser's Auto focus setting gives a Focus button */
   autoFocus?: boolean;
+  /** the Move pane can move its powered Z, though it takes no G-code */
+  jogZ?: boolean;
   /** its cameras come with the driver: the head camera (gantries with the device's camera data) or the field
    *  camera the laser straightens itself (galvos, and gantries without camera data) */
   cameras?: boolean;
@@ -344,7 +346,7 @@ export const DRIVERS: DriverDescriptor[] = [
     motion: ["galvo"], kinds: ["fiber", "mopa", "uv", "co2"], links: ["usb"],
     baseByKind: { ...GALVO_BASES, co2: "commarker-cox" },
     // power: fiber and MOPA as a level of their own; CO2 and UV by the COX's RF CO2 mapping
-    caps: { autoFocus: true, galvoRotary: true, galvoZ: true },
+    caps: { autoFocus: true, jogZ: true, galvoRotary: true, galvoZ: true },
     connect: { kinds: [["usb-galvo", "USB"]], links: { usb: "usb-galvo" } },
     layerFields: {
       default: GALVO_FIELDS, optional: ["qPulse", ...Z],
@@ -446,7 +448,7 @@ export const DRIVERS: DriverDescriptor[] = [
     note: t("Ruida support is new: it has cut and engraved on real lasers, but framing and the current position may not work right yet. Stay at the laser, and try a small job at low power first."),
     motion: ["gantry"], kinds: ["co2"], links: ["usb", "ethernet", "wifi", "file"],
     baseByKind: { co2: "co2-ruida" },
-    caps: { jog: true, noRotary: true },
+    caps: { jog: true, noRotary: true, autoFocus: true, jogZ: true },
     options: {
       tubes: {
         values: ["1", "2"], default: "1", hint: t("Two: each layer picks laser 1, laser 2 or both, with a power for each"),

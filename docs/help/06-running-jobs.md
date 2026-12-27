@@ -117,10 +117,13 @@ go to origin, air on or off, and so on.
 - Right-click a macro to run, edit, duplicate, move or delete it.
 
 Some lasers come with macros of their own. The TwoTrees TS2, for example, has **Autofocus**. It's also the **Focus**
-button under **Start**: move the head over the material first, then press it.
+button under **Start**: move the head over the material first, then press it. An xTool S1 needs its lid closed for it.
 
 If your laser can focus itself on a command, make a macro with that command and turn on **This is the laser's auto
 focus**. The laser then gets a **Focus** button too.
+
+On a Ruida laser with auto focus, **Focus** starts the controller's own. Put the material under the nozzle first, stay at
+the laser, and press **Stop** if the bed or head comes too close.
 
 Each laser keeps its own macros. The same **Macros ▾** button is in the **Console** pane.
 
@@ -200,13 +203,17 @@ The **Move** pane moves the head by hand. Moving the head in small steps is call
   home (limit) switches for this.
 - The step buttons set how far each jog goes: **0.1 mm**, **1 mm**, **10 mm** or **50 mm** (or **0.01 in**,
   **0.1 in**, **1 in** and **2 in** if you work in inches; choose units in **Preferences…**).
-- **Z** ▲ ▼ moves the head (or the bed) up and down, on GRBL lasers with a motorized Z. To get these buttons, turn on
+- **Z** ▲ ▼ moves the head (or the bed) up and down, on GRBL and Ruida lasers with a motorized Z. To get these buttons, turn on
   **Motorized Z (head or bed)** in **Device Settings**. ▲ makes more room between the head and the material, ▼ brings
   them closer. One press moves 10 mm (0.1 in) at most, whatever the step. Start with a small step: PiLight doesn't
   know where the material is and won't stop the head before it. If ▲ goes the wrong way, turn on **Reverse Z**.
+  Ruida lasers with **Auto focus** on have the buttons too.
 - With a rotary turned on, **Rotary** ▲ ▼ turns the object by the step size, measured on its surface.
 
-Galvo lasers have no head to move, so the Move pane is greyed out on them. Use **Frame** to see where a job goes.
+Galvo lasers steer the beam with mirrors, so there's nothing to jog in X and Y: use **Frame** to see where a job goes. On a
+BSL galvo with auto focus (ComMarker COX and Omni X), the Move pane has **Z** ▲ ▼ to raise and lower the head. Put
+material under the left red dot first: PiLight checks the first 1 mm up with the height sensor before it goes further.
+On other galvo lasers the pane is greyed out.
 
 > **Tip:** To set a new origin, jog the head to the spot, then use **Set origin here** in the Job pane (with
 > **Start from** set to **User origin**). On GRBL lasers, **Go to origin** (one of the ready-made macros under

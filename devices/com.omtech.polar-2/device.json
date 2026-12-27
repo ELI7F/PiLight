@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.polar-2",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Polar 2",
   "author": "PiLight",
@@ -11,7 +11,7 @@
     "motion": "gantry",
     "watts": [70, 50],
     "workArea": { "x": 710, "y": 360, "origin": "rearRight" },
-    "features": { "camera": true }
+    "features": { "autoFocus": true, "camera": true }
   },
   "driver": {
     "id": "ruida",

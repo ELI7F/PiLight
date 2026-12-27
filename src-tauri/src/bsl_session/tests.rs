@@ -15,6 +15,7 @@ enum Did {
     Burned(usize),
     /// the head's steps, and whether the card was still moving the beam then
     Down(u16, bool),
+    Up(u16),
 }
 
 #[derive(Default)]
@@ -22,6 +23,10 @@ struct Card {
     did: Vec<Did>,
     busy_until: Option<Instant>,
     reply: Vec<u8>,
+    /// µm, as the height sensor has it (0: it doesn't answer)
+    height: i64,
+    /// "up" goes down on this card
+    wrong_way: bool,
 }
 
 struct Wire(Arc<Mutex<Card>>);
@@ -35,6 +40,13 @@ impl Pipe for Wire {
             let mut r = vec![0xfe, 0xff, 0, 0x14, 0x80, 1, 0xaa, 5];
             r.resize(24, 0);
             r[18] = !busy as u8;
+            // the height sensor's answer
+            if p.windows(3).any(|w| w == [0xaa, 0xc1, 0x04]) && c.height > 0 {
+                let mut f = vec![1, 4, 4];
+                f.extend((c.height as u32).to_be_bytes());
+                f.extend(bsl::modbus_crc(&f).to_le_bytes());
+                r.extend(f);
+            }
             c.reply = r;
             return Ok(());
         }
@@ -57,7 +69,10 @@ impl Pipe for Wire {
                 (3, 0xa0) => {
                     let steps = u16::from_be_bytes([d[8], d[9]]);
                     let was = c.busy_until.is_some_and(|t| t > now);
-                    c.did.push(Did::Down(steps, was));
+                    let up = d[1] == 1;
+                    c.did.push(if up { Did::Up(steps) } else { Did::Down(steps, was) });
+                    let um = steps as i64 * 1000 / 800;
+                    c.height += if c.height == 0 { 0 } else if up != c.wrong_way { um } else { -um };
                     c.busy_until = Some(from + Duration::from_millis(200));
                 }
                 _ => {}
@@ -214,4 +229,47 @@ fn focus_goes_to_the_lens_distance() {
     assert_eq!(focus_step(300.1, 300.0, true), Ok(None), "in focus, on a longer lens");
     assert!(focus_step(225.6, 300.0, true).unwrap_err().contains("too close"));
     assert!(focus_step(225.6, 120.0, true).unwrap_err().contains("too far"));
+}
+
+fn z(up: &str) -> Cmd {
+    Cmd::Line(format!("$J=G91 G21 Z{up} F600 K800"))
+}
+
+#[test]
+fn the_z_buttons_try_a_short_way_up_first() {
+    let r = rig();
+    r.card.lock().unwrap().height = 200_000;
+    r.tx.send(z("5.000")).unwrap();
+    r.wait("goes up as it should");
+    r.tx.send(z("2.000")).unwrap();
+    r.tx.send(z("-1.000")).unwrap();
+    r.tx.send(Cmd::Line("G1 X5".into())).unwrap();
+    r.wait("doesn't take G-code");
+    assert_eq!(r.did(), [Did::Up(800), Did::Up(3200), Did::Up(1600), Did::Down(800, false)]);
+    assert_eq!(r.card.lock().unwrap().height, 206_000);
+    r.end();
+}
+
+#[test]
+fn a_head_that_goes_down_instead_is_not_told_twice() {
+    let r = rig();
+    {
+        let mut c = r.card.lock().unwrap();
+        (c.height, c.wrong_way) = (200_000, true);
+    }
+    r.tx.send(z("5.000")).unwrap();
+    r.wait("instead of up");
+    r.tx.send(z("5.000")).unwrap();
+    r.wait("can't raise");
+    assert_eq!(r.did(), [Did::Up(800)]);
+    r.end();
+}
+
+#[test]
+fn no_way_up_without_the_sensor() {
+    let r = rig();
+    r.tx.send(z("1.000")).unwrap();
+    r.wait("the head hasn't moved");
+    assert_eq!(r.did(), []);
+    r.end();
 }

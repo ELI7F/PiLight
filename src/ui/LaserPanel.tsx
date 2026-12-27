@@ -319,20 +319,40 @@ export function MovePane() {
   const units = useStore((s) => s.units);
   const status = useStore((s) => s.status);
   const [step, setStep] = useState(10);
-  useEffect(() => setStep(units === "in" ? 25.4 : 10), [units]);
+  // only Z to move: begin with a small step, as the material is right below
+  const small = machine?.motion === "galvo";
+  useEffect(() => setStep(units === "in" ? (small ? 0.254 : 25.4) : small ? 1 : 10), [units, small]);
   const jogFeed = Math.min(machine?.maxRate ?? 3000, 3000);
   const hasPos = connected && status?.hasPos;
   const fmtPos = (v: number) => (units === "in" ? `${(v / 25.4).toFixed(3)} in` : `${v.toFixed(2)} mm`);
   // up from the front edge, as the rulers and a shape's Y have it (a rotary's surface has no front edge)
   const posY = (y: number) => (machine && !machine.rotary?.enabled ? machine.bedH - y : y);
-  // a galvo steers the beam with mirrors: there's no head to jog or home
+  // a galvo steers the beam with mirrors: there's no head to jog or home, but some raise and lower it
   const galvo = machine?.motion === "galvo";
+  const onlyZ = galvo && canJogZ(machine);
   const rotary = !galvo && !!machine?.rotary?.enabled;
   const running = useStore((s) => !!s.progress?.running);
   const noJog = useStore((s) => linkCaps(s).noJog);
   // never the big steps: Z has little room, and nothing stops the head at the material
   const zStep = Math.min(step, units === "in" ? 2.54 : 10);
   const zBy = units === "in" ? `${+(zStep / 25.4).toFixed(3)} in` : `${zStep} mm`;
+  const z = canJogZ(machine) && (
+    <div className="jog-rot">
+      <span className="field-label">Z</span>
+      <button disabled={!connected || running} onClick={() => jogZ(zStep)} title={t("Z up {d}: more room between the head and the material", { d: zBy })}>▲</button>
+      <button disabled={!connected || running} onClick={() => jogZ(-zStep)} title={onlyZ ? t("Z down {d}: the head comes closer to the material", { d: zBy }) : t("Z down {d}: the head and the material get closer. If they move apart, turn on Reverse Z in Device Settings", { d: zBy })}>▼</button>
+    </div>
+  );
+  if (onlyZ)
+    return (
+      <Section>
+        <div className="jog">
+          {z}
+          <JogSteps step={step} setStep={setStep} />
+        </div>
+        <div className="muted-text">{t("▲ raises the head and ▼ lowers it, 10 mm (0.1 in) at most. Nothing stops it at the material. The mirrors move the beam, so there's nothing else to jog or home.")}</div>
+      </Section>
+    );
   return (
     <div className={galvo ? "pane-off" : undefined}>
       {galvo && <div className="pane-note muted-text">{t("Galvo lasers have no moving head to jog or home. Use Frame to see where a job will go.")}</div>}
@@ -362,13 +382,7 @@ export function MovePane() {
               <button disabled={!connected} onClick={() => rotaryJog(1, step, jogFeed)} title={t("Turn the object so the design moves down")}>▼</button>
             </div>
           )}
-          {canJogZ(machine) && (
-            <div className="jog-rot">
-              <span className="field-label">Z</span>
-              <button disabled={!connected || running} onClick={() => jogZ(zStep)} title={t("Z up {d}: more room between the head and the material", { d: zBy })}>▲</button>
-              <button disabled={!connected || running} onClick={() => jogZ(-zStep)} title={t("Z down {d}: the head and the material get closer. If they move apart, turn on Reverse Z in Device Settings", { d: zBy })}>▼</button>
-            </div>
-          )}
+          {z}
           <JogSteps step={step} setStep={setStep} />
         </div>
         {/* its place comes from where the head is, so only on lasers that say */}
@@ -438,6 +452,7 @@ export function JobPane() {
   const autoFocus = useStore((s) => canAutoFocus(s));
   const focusing = useStore((s) => s.measuring);
   const focusBy = useStore((s) => focusMacro(s.machine)?.name);
+  const ownFocus = useStore((s) => !capsFor(s.machine).galvoCard);
   // a plugin focuses this laser; the lasers with a material height have its button there
   usePlugins();
   const byPlugin = useStore((s) => focusKey(s)) !== PILIGHT && !setsOwnFocus();
@@ -514,7 +529,7 @@ export function JobPane() {
             focus={(autoFocus || redDot || byPlugin) && (
               <>
                 {byPlugin ? <PluginFocus /> : autoFocus && (
-                  <button className="btn" disabled={!connected || running || focusing} onClick={focusLaser} title={focusBy ? t("Start the laser's own auto focus (sends the macro “{name}”)", { name: focusBy }) : t("Set the head to the best height for the material under the left red dot (laser off)")}>
+                  <button className="btn" disabled={!connected || running || focusing} onClick={focusLaser} title={focusBy ? t("Start the laser's own auto focus (sends the macro “{name}”)", { name: focusBy }) : ownFocus ? t("Start the laser's own auto focus: put the material under the nozzle first (laser off)") : t("Set the head to the best height for the material under the left red dot (laser off)")}>
                     {focusing ? <><span className="spinner" />{t("Focusing…")}</> : t("Focus")}
                   </button>
                 )}

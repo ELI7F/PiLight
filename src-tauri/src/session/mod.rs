@@ -286,6 +286,8 @@ pub enum MeasureHow {
         #[serde(default)]
         distance: Option<f64>,
     },
+    /// its controller's own auto focus (Ruida): nothing to tell it
+    Own,
 }
 
 #[derive(Clone, Serialize)]
@@ -399,6 +401,7 @@ mod tests {
         assert!(matches!(r(r#"{"kind":"bedLift"}"#), MeasureHow::BedLift));
         assert!(matches!(r(r#"{"kind":"sensor"}"#), MeasureHow::Sensor { distance: None }));
         assert!(matches!(r(r#"{"kind":"sensor","distance":187.5}"#), MeasureHow::Sensor { distance: Some(d) } if d == 187.5));
+        assert!(matches!(r(r#"{"kind":"own"}"#), MeasureHow::Own));
         assert!(serde_json::from_str::<MeasureHow>(r#"{"kind":"guess"}"#).is_err());
     }
 }

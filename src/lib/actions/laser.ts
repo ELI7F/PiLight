@@ -832,17 +832,20 @@ export async function focusLaser() {
   if (!s.connected || !s.machine) return toast(t("Connect to the device first."), "error");
   const macro = focusMacro(s.machine);
   if (macro) return focusByMacro(macro);
+  // a galvo card's sensor only measures, so PiLight needs the lens's distance; a Ruida knows its own
+  const own = !capsFor(s.machine).galvoCard;
   // each lens has its own (the user, 2026-12-27)
   const distance = s.machine.galvo?.focusDistance ?? 0;
-  if (!(distance > 0)) {
+  if (!own && !(distance > 0)) {
     setState({ machineDraft: s.machine });
     return toast(t("Enter the Focus distance for this lens first (under Features), then press Focus."), "error");
   }
+  if (own && simulating(s)) return toast(t("The Virtual Laser can't focus, so nothing moves."), "info");
   if (simulating(s)) return toast(t("The Virtual Laser has no height sensor, so nothing moves. A real one would focus at {d}.", { d: fmtLen(distance, s.units) }), "info");
   setState({ measuring: true });
   if (!(await pluginsReady())) return;
   try {
-    await api.measureHeight(s.session, { x: 0, y: 0 }, placedMachine(s.machine), { kind: "sensor", distance });
+    await api.measureHeight(s.session, { x: 0, y: 0 }, placedMachine(s.machine), own ? { kind: "own" } : { kind: "sensor", distance });
   } catch (e) {
     setState({ measuring: false });
     toast(String(e), "error");
@@ -1047,13 +1050,21 @@ export function rotaryJog(dir: 1 | -1, step: number, feed: number) {
 export const zLine = (m: Machine, up: number) => `$J=G91 G21 Z${((m.zReverse ? -1 : 1) * up).toFixed(3)} F600`;
 
 /** The Move pane has Z buttons: Device Settings ▸ Motorized Z is on, and the laser takes G-code Z moves (the user,
- *  2026-12-22, PiLight#137). The other drivers' jogs are X and Y only. */
-export const canJogZ = (m: Machine | null | undefined) => !!m?.zAxis && m.motion !== "galvo" && (capsFor(m).grblCommands || capsFor(m).typedGcode);
+ *  2026-12-22, PiLight#137). A laser that focuses itself has a powered Z too (the user, 2026-12-27); a galvo card needs
+ *  the sensor, to check the way up. */
+export function canJogZ(m: Machine | null | undefined) {
+  if (!m) return false;
+  const c = capsFor(m), focuses = c.autoFocusSetting && !!m.autoFocus;
+  return c.jogZ && (m.motion === "galvo" ? c.galvoCard && focuses : !!m.zAxis || focuses);
+}
+
+/** What a galvo card needs to know besides: its Z steps per mm (the COX's when nobody has said). */
+const zSteps = (s: AppState) => (s.machine && capsFor(s.machine).galvoCard && !simulating(s) ? ` K${s.machine.galvo?.zStepsPerMm || 800}` : "");
 
 export function jogZ(up: number) {
   const s = getState();
   if (!s.machine || !s.connected || s.progress?.running || !canJogZ(s.machine)) return;
-  api.sendLine(s.session, zLine(s.machine, up)).catch((e) => toast(String(e), "error"));
+  api.sendLine(s.session, zLine(s.machine, up) + zSteps(s)).catch((e) => toast(String(e), "error"));
 }
 
 /** Rotary test: turn the object once round (its circumference on the surface), then back to where it was.

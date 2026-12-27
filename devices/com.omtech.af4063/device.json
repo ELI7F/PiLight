@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.af4063",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Maker AF4063 (40 × 63 in)",
   "author": "PiLight",
@@ -10,7 +10,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [150],
-    "workArea": { "x": 1600, "y": 1000, "origin": "rearRight" }
+    "workArea": { "x": 1600, "y": 1000, "origin": "rearRight" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",
