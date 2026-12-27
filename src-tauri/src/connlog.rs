@@ -258,6 +258,7 @@ pub fn send_test_report(app: &AppHandle, report: &Value) -> Result<String, Strin
     }
     let resp = ureq::post(&url)
         .set("x-pilight", &app.package_info().version.to_string())
+        .set("x-pilight-app", &app.config().identifier)
         .timeout(std::time::Duration::from_secs(120))
         .send_json(body);
     let v: Value = match resp {
@@ -319,6 +320,7 @@ fn send_kind(app: &AppHandle, report: &Value, kind: &str, refused: &str) -> Resu
     r["computer"] = Value::String(crate::os_version());
     let resp = ureq::post(&url)
         .set("x-pilight", &app.package_info().version.to_string())
+        .set("x-pilight-app", &app.config().identifier)
         .timeout(std::time::Duration::from_secs(60))
         .send_json(serde_json::json!({ "report": r }));
     let v: Value = match resp {
