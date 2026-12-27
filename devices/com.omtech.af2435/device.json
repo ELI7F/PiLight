@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.af2435",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Maker AF2435 (24 × 35 in)",
   "author": "PiLight",
@@ -10,7 +10,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [80, 90],
-    "workArea": { "x": 900, "y": 600, "origin": "rearRight" }
+    "workArea": { "x": 900, "y": 600, "origin": "rearRight" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",

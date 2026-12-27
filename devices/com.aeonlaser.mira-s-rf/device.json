@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.aeonlaser.mira-s-rf",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "Aeon Laser",
   "model": "Mira S RF",
   "author": "PiLight",
@@ -9,7 +9,7 @@
   "laser": {
     "kind": "co2",
     "motion": "gantry",
-    "features": { "camera": true }
+    "features": { "autoFocus": true, "camera": true }
   },
   "driver": {
     "id": "ruida",

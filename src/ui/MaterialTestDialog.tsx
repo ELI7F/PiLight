@@ -2,7 +2,7 @@
 // layout; labels are engraved with the grid. A picture on the left shows roughly how it will come out. The test is
 // on a page of its own while the window is open, so Frame and Start burn it and closing leaves nothing in the
 // design (lib/actions/materialTest.ts); Add to Project keeps a copy, one layer per square.
-import { t } from "../lib/i18n";
+import { bidi, t } from "../lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getState, setState, switchPage, toast, useStore } from "../lib/store";
 import { patchMachine } from "../lib/machineSettings";
@@ -13,7 +13,7 @@ import type { Layer, LayerMode } from "../lib/types";
 import { Num, PopSelect, Segmented, Select, Toggle, useLengthUnit, useSpeedUnit } from "./fields";
 import { fmtLen, fmtLenU, fmtSizeU, fmtSpeed } from "../lib/units";
 import { workArea } from "../lib/workArea";
-import { layerFieldsFor } from "../lib/pidev/layerFields";
+import { laserSources, layerFieldsFor } from "../lib/pidev/layerFields";
 
 // where the last test went (while PiLight is open)
 let rememberedPlace: TestPlace = { at: "center" };
@@ -128,7 +128,7 @@ function OutlineFields({ cut, source, sources, onChange }: { cut: TestCut; sourc
     <>
       {sources && (
         <div className="grid-row">
-          <Select<string> label={t("Laser source")} value={sources.some(([k]) => k === v.laserSource) ? v.laserSource! : source} options={sources} onChange={(laserSource) => up({ laserSource })} hint={t("Which of the laser's two sources makes the outline")} />
+          <Select<string> label={laserSources(machine)?.label ?? ""} value={sources.some(([k]) => k === v.laserSource) ? v.laserSource! : source} options={sources} onChange={(laserSource) => up({ laserSource })} hint={t("Which of the laser's two sources makes the outline")} />
         </div>
       )}
       <div className="grid2">
@@ -177,8 +177,7 @@ export function MaterialTestDialog() {
   const kind = galvo ? "galvo" : "gantry";
   const hasPower = fields.has("power");
   // lasers with two sources, as in the layer pane: a BSL card's blue / infrared, the xTool F2 Ultra's MOPA / diode
-  const sources: [string, string][] | null = !fields.has("laserSource") ? null
-    : machine?.controller === "bsl" ? [["blue", t("Blue")], ["ir", t("Infrared")]] : [["mopa", t("MOPA (fiber)")], ["diode", t("Diode (blue)")]];
+  const sources = laserSources(machine)?.options ?? null;
   const takes = (p: TestParam) => fields.range(FIELD[p]);
   const paramsFor = (source?: string) => testParams(fields, source);
   const khz = fields.range("frequency");
@@ -308,7 +307,7 @@ export function MaterialTestDialog() {
           <div className="test-facts">
             <div><em>{t("Squares")}</em><b>{plan.cells.length}</b></div>
             <div><em>{t("Estimated time")}</em><b className={timeNow === undefined ? "stale" : undefined}>{timeS !== undefined ? fmtTime(timeS) : "…"}</b></div>
-            <div><em>{t("Size")}</em><b>{fmtSizeU(plan.fullWidth, plan.fullHeight, units, units === "in" ? 2 : 0)}</b></div>
+            <div><em>{t("Size")}</em><b>{bidi(fmtSizeU(plan.fullWidth, plan.fullHeight, units, units === "in" ? 2 : 0))}</b></div>
           </div>
           <div className="muted-text test-note">{t("Shading is a guide from each square's settings, darker for more energy. Your material decides the real result.")}</div>
           <div className="mini-title">{t("Place it")}</div>
@@ -361,7 +360,7 @@ export function MaterialTestDialog() {
           {sources && (
             <div className="grid-row">
               <Select<string>
-                label={t("Laser source")}
+                label={laserSources(machine)?.label ?? ""}
                 value={spec.source && sources.some(([k]) => k === spec.source) ? spec.source : sources[0][0]}
                 options={sources}
                 onChange={(source) => set(source === "ir" || ir ? forSource(source) : { source, base: baseFor(spec.mode, source), label: labelsFor(source), ...axesFor(spec, paramsFor(source), fresh) })}

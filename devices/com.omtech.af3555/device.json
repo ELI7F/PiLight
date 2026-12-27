@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.af3555",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Maker AF3555 (35 × 55 in)",
   "author": "PiLight",
@@ -10,7 +10,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [130],
-    "workArea": { "x": 1400, "y": 900, "origin": "rearRight" }
+    "workArea": { "x": 1400, "y": 900, "origin": "rearRight" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useDock, type PaneId } from "../lib/dock";
 import { t } from "../lib/i18n";
-import { closePanel, layerHere, laserBusy, layerPlugins, openPanel, panelButtonsFor, paneOf, panelValues, pressPanel, runPluginCommand, setPanelValues, usePlugins } from "../lib/plugins/host";
+import { closePanel, layerHere, laserBusy, layerPlugins, openPanel, panelButtonsFor, paneOf, panelValues, pressPanel, runPluginCommand, setPanelValues, setPassword, usePlugins } from "../lib/plugins/host";
 import { valuesOf } from "../lib/plugins/form";
 import { layerType, pluginSettings } from "../lib/plugins/layerShapes";
 import { useStore } from "../lib/store";
@@ -26,7 +26,7 @@ export function PluginPanel({ id }: { id: PaneId }) {
   const off = at.spec.fields.flatMap((f) => (f.type === "button" && ((busy && !f.whileRunning) || view?.off.includes(f.id)) ? [f.id] : []));
   return (
     <div className="plugin-panel">
-      {!!at.spec.fields.length && <PluginFields fields={at.spec.fields} values={values} off={off} set={(f, v) => setPanelValues(plugin, panel, { ...values, [f]: v })} press={(b, label) => pressPanel(plugin, panel, b, label)} />}
+      {!!at.spec.fields.length && <PluginFields fields={at.spec.fields} values={values} off={off} password={(f, text) => void setPassword(plugin, panel, f, text)} set={(f, v) => setPanelValues(plugin, panel, { ...values, [f]: v })} press={(b, label) => pressPanel(plugin, panel, b, label)} />}
       {at.p.ended ? (
         <>
           <div className="plugin-warn">{t("{name} was stopped. {why}", { name: at.p.manifest.name, why: at.p.ended })}</div>

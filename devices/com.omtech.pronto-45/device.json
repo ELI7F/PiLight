@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.pronto-45",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Pronto 45",
   "author": "PiLight",
@@ -10,7 +10,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [100],
-    "workArea": { "x": 1000, "y": 600, "origin": "rearRight" }
+    "workArea": { "x": 1000, "y": 600, "origin": "rearRight" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",

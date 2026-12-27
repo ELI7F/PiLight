@@ -49,8 +49,9 @@ const plain = (en: string) => {
 };
 
 /** In a right-to-left language "10 mm/s" would read "mm/s 10": keep a number and its unit together, left to right
- *  (between a left-to-right isolate and its end). */
-const NUMBER_UNIT = /[-+±]?\d[\d.,]*(?: ?× ?\d[\d.,]*)* (?:mm|in|cm|m)(?:\/(?:s|min|m))?(?![\w/])|[-+±]?\d[\d.,]* (?:kHz|ns|dpi|DPI|W|A|MB|KB)(?!\w)/g;
+ *  (between a left-to-right isolate and its end). The numbers before it too: "400 × 400 mm", "1–4000 kHz", "X 5  Y 8 mm". */
+const NUMBER = String.raw`[-+±]?\d+(?:[.,]\d+)*`;
+const NUMBER_UNIT = new RegExp(String.raw`(?:\bX )?${NUMBER}(?:(?: ?[×–] ?|, | +Y )${NUMBER})* (?:(?:mm|in|cm|m)(?:\/(?:s|min|m))?(?![\w/])|(?:kHz|ns|dpi|DPI|W|A|MB|KB)(?!\w))`, "g");
 export const bidi = (s: string) => (isRtl() ? s.replace(NUMBER_UNIT, "\u{2066}$&\u{2069}") : s);
 
 /** The interface text in the language in use. */

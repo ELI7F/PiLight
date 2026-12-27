@@ -6,7 +6,7 @@
 // Projects saved with MirrorY="True" already run Y down (MirrorX="True": X runs leftward). Everything
 // comes out the way LightBurn showed it, measured from LightBurn's origin; lbrnPlace puts it on the bed.
 import { ellipseNodes, filletNodes, flattenNodes } from "./bezier";
-import { modePatch } from "./layerMode";
+import { modePatch, tubePowersOf } from "./layerMode";
 import type { BarcodeSpec, BarKind, CurveNode, Dither, Layer, Path, Pt, SubLayer } from "./types";
 
 // ---------------------------------------------------------------- XML
@@ -253,8 +253,7 @@ function readCut(e: XEl): LbLayer {
     color: lbColor(index),
     mode,
     speed: num(val(e, "speed"), mode === "line" ? 10 : 100),
-    powerMax: num(val(e, "maxPower"), 20),
-    powerMin: num(val(e, "minPower"), 0),
+    ...tubePowersOf(mode === "line" || type.includes("offset"), (k, d) => num(val(e, k), d), (k, d) => bool(val(e, k), d), 20),
     passes: Math.max(1, Math.round(num(val(e, "numPasses"), 1))),
     enabled: bool(val(e, e.name === "SubLayer" ? "suboutput" : "doOutput"), true),
     hidden: bool(val(e, "hide"), false),

@@ -213,7 +213,9 @@ export function MacroButton() {
             onTry={(m) => run(m)}
             onDelete={() => { store(macros.filter((m) => m.id !== editing.id)); setEditing(null); }}
             onSave={(m) => {
-              store(macros.some((x) => x.id === m.id) ? macros.map((x) => (x.id === m.id ? m : x)) : [...macros, m]);
+              // one Focus button, so one macro for it
+              const rest = m.focus ? macros.map((x) => (x.focus && x.id !== m.id ? { ...x, focus: undefined } : x)) : macros;
+              store(rest.some((x) => x.id === m.id) ? rest.map((x) => (x.id === m.id ? m : x)) : [...rest, m]);
               setEditing(null);
             }}
             onClose={() => setEditing(null)}
@@ -296,6 +298,7 @@ function MacroEditor(props: {
           {c.fires
             ? <Toggle label={t("Ask before running")} value={true} onChange={() => {}} hint={t("Always on for macros that turn the laser on")} />
             : <Toggle label={t("Ask before running")} value={!!m.confirm} onChange={(confirm) => setM({ ...m, confirm })} hint={t("Show the commands and ask before sending them")} />}
+          {!c.fires && <Toggle label={t("This is the laser's auto focus")} value={!!m.focus} onChange={(focus) => setM({ ...m, focus: focus || undefined })} hint={t("Puts a Focus button under Start in the Job pane that sends this macro")} />}
         </div>
         <footer>
           {!props.isNew && <button className="btn danger" onClick={props.onDelete}>{t("Delete")}</button>}

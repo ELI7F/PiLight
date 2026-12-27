@@ -68,7 +68,7 @@ fn rig_on(sim: Sim, link: Link_, about: About, key: u8) -> Rig {
     let app = tauri::test::mock_app();
     let h = app.handle().clone();
     let log: Log = Default::default();
-    for n in ["laser-console", "laser-progress", "laser-status", "laser-upload", "laser-alert", "laser-all-clear", "laser-closed"] {
+    for n in ["laser-console", "laser-progress", "laser-status", "laser-upload", "laser-alert", "laser-all-clear", "laser-closed", "xtool-height"] {
         let log = log.clone();
         h.listen_any(n, move |e| log.lock().unwrap().push((n.to_string(), e.payload().to_string())));
     }
@@ -229,6 +229,52 @@ fn jogs_stay_on_the_bed_and_gcode_is_refused() {
     r.send(Cmd::Line("$H".into()));
     r.wait("laser-console", "Homed.");
     assert_eq!(r.sim.state.lock().unwrap().at(), (0.0, 0.0));
+    r.end();
+}
+
+#[test]
+fn the_z_buttons_move_only_z() {
+    let r = rig(0x88);
+    r.wait("laser-status", "\"hasPos\":true");
+    r.send(Cmd::Line("$J=G91 G21 Z-25.000 F600".into()));
+    r.wait_for("the Z move", || !r.sim.state.lock().unwrap().orders.is_empty());
+    let mut want = vec![0xD9, 0x02, 0x02];
+    want.extend(num5(-10_000));
+    assert_eq!(r.sim.state.lock().unwrap().orders, vec![want], "10 mm at most, X and Y still");
+    r.end();
+}
+
+fn focus() -> Cmd {
+    Cmd::Measure { x: 0.0, y: 0.0, bed_w: 900.0, bed_h: 600.0, how: MeasureHow::Own }
+}
+
+#[test]
+fn focus_is_the_controllers_own_and_nothing_else_moves_meanwhile() {
+    let r = rig(0x88);
+    r.wait("laser-status", "\"hasPos\":true");
+    r.send(focus());
+    r.wait("laser-console", "Focusing");
+    r.send(Cmd::Line("$J=G91 G21 X-10.000 F6000".into()));
+    r.wait("laser-console", "The laser is focusing. Wait");
+    r.wait("laser-console", "focusing is done");
+    r.wait("xtool-height", "\"ok\":true");
+    let s = r.sim.state.lock().unwrap();
+    assert_eq!(s.orders, vec![vec![0xD8, 0x2E]], "one command, and the jog wasn't sent");
+    assert_eq!(s.z(), 20_000.0, "not called done while Z still moved");
+    drop(s);
+    r.end();
+}
+
+#[test]
+fn stop_ends_a_focus() {
+    let r = rig(0x88);
+    r.wait("laser-status", "\"hasPos\":true");
+    r.send(focus());
+    r.wait("laser-console", "Focusing");
+    r.send(Cmd::Stop);
+    r.wait("laser-console", "Stopped.");
+    r.wait("xtool-height", "\"ok\":false");
+    assert!(r.sim.state.lock().unwrap().z() < 20_000.0);
     r.end();
 }
 

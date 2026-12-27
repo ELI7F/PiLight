@@ -1,5 +1,5 @@
 // AI assistants (Claude and other MCP clients) working in PiLight: a small MCP server on this
-// computer only (127.0.0.1), switched on in Preferences ▸ Assistant.
+// computer only (127.0.0.1), switched on in Preferences ▸ AI Assistant.
 //
 // * The tools are listed in src/lib/mcpTools.json and carried out by the window's TypeScript
 //   (src/lib/mcp.ts) on the open design, so every change is on the canvas and undoable.
@@ -25,9 +25,9 @@ type R<T> = Result<T, String>;
 
 /// The port PiLight listens on (127.0.0.1 only).
 pub const PORT: u16 = 47820;
-const TOOLS: &str = include_str!("../../src/lib/mcpTools.json");
+pub(crate) const TOOLS: &str = include_str!("../../src/lib/mcpTools.json");
 const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS: &str = "PiLight is a laser cutter and engraver app. These tools work on the design open in PiLight; \
+pub(crate) const INSTRUCTIONS: &str = "PiLight is a laser cutter and engraver app. These tools work on the design open in PiLight; \
 the user sees every change on the canvas and can undo it. Units are mm. Design coordinates: (0, 0) is the top-left of \
 the work area, x goes right, y goes down (towards the front of the machine). Each layer has a color and its own laser \
 settings and a type (cut = along the outlines, through the material, line = right along the outlines, for marking or scoring, engrave = fill areas, image = pictures); objects belong to one layer. A layer can have sub-layers: more passes over its objects with their own type and \
@@ -52,7 +52,7 @@ fn pending() -> &'static Mutex<HashMap<u64, Sender<R<Value>>>> {
 
 const NO_FIRE: &str = "Starting the laser is blocked while an AI assistant is working in PiLight: only you can start a job. \
 If you pressed Start yourself, press it again in a moment.";
-const NO_MOTION: &str = "Moving the laser is switched off for assistants (PiLight ▸ Preferences ▸ Assistant).";
+const NO_MOTION: &str = "Moving the laser is switched off for assistants (PiLight ▸ Preferences ▸ AI Assistant).";
 
 /// Every laser command passes here (main.rs `send`). While an assistant's tool is running,
 /// nothing that could fire the beam gets through, and movement only if the user allows it.
@@ -183,7 +183,7 @@ pub struct McpInfo {
     error: Option<String>,
 }
 
-/// Preferences ▸ Assistant: switch the server on or off and set whether assistants may move the laser.
+/// Preferences ▸ AI Assistant: switch the server on or off and set whether assistants may move the laser.
 #[tauri::command]
 pub fn mcp_config(app: AppHandle, enabled: bool, allow_motion: bool) -> McpInfo {
     let _ = APP.set(app);
@@ -366,8 +366,9 @@ fn handle_message(m: Value) -> Option<Value> {
     })
 }
 
-/// Carry out a tool in the window; failures come back as a tool error the assistant can read.
-fn call_tool(params: Value) -> Value {
+/// Carry out a tool in the window; failures come back as a tool error the assistant can read. Also for the toolbar's
+/// prompt line (ai.rs), so the same guard holds there.
+pub(crate) fn call_tool(params: Value) -> Value {
     let _busy = Busy::start();
     match ask_window(params) {
         Ok(v) if v.get("content").is_some() => v,
@@ -438,7 +439,7 @@ pub fn stdio_bridge() -> i32 {
             Err(_) => None,
         };
         let answer = answer.unwrap_or_else(|| {
-            let text = "PiLight isn't open, or assistants are switched off in it (PiLight ▸ Preferences ▸ Assistant). Ask the user to open PiLight and switch them on, then try again.";
+            let text = "PiLight isn't open, or assistants are switched off in it (PiLight ▸ Preferences ▸ AI Assistant). Ask the user to open PiLight and switch them on, then try again.";
             if method == "tools/call" {
                 json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": text}], "isError": true}})
             } else {

@@ -8,6 +8,7 @@ import { fmtLen } from "../units";
 import { designName } from "../projectName";
 import { capsFor, holdsRedDot, leftoverOffset, linkCaps, measureHow, NO_OFFSET, offsetKey, rotaryRefused } from "../caps";
 import { openSimWindow } from "../simLink";
+import { testTurn } from "../rotarySim";
 import { takeLaser } from "../takeLaser";
 import { patchMachine } from "../machineSettings";
 import { connectionOf, linkOf, realLink, simulating } from "../connKinds";
@@ -24,7 +25,7 @@ import { onStart } from "../series";
 import type { ConsoleMsg, Machine, Output } from "../types";
 import { controllerChanges, parseDollars } from "../grblSettings";
 import { frameEnd, frameModeOn, frameMoves, galvoRotaryLoop, galvoRotaryShapes, laserZero, redDotFrame, shapeMoves, userOrigin, userOriginSet } from "../frame";
-import { takesGcode } from "../macros";
+import { takesGcode, focusMacro, macroLines, type Macro } from "../macros";
 import { chunkMm, nextChunks, type HoldPlan } from "../holdJog";
 import { advanceVars, hasVariableText, refreshVariableText } from "./production";
 import { heldToRanges } from "../pidev/layerFields";
@@ -578,6 +579,25 @@ async function endFrame(session: number): Promise<boolean> {
   return getState().status?.state !== "Run";
 }
 
+/** Run a calibration test's own design, not the one on the canvas: the galvo tests send theirs straight to the card. The
+ *  Virtual Laser can't take a card's job, so it gets the test as the G-code it plays (the user, 2026-12-27). */
+export async function runTest(doc: import("../types").Doc, m: Machine) {
+  const s = getState();
+  if (!simulating(s)) return api.sendXtoolV2Job(s.session, doc, m, 0);
+  const before = stops;
+  await openSimWindow();
+  const [gcode] = await api.simulatedGcode(doc, m);
+  if (stops === before) await api.startJob(s.session, gcode);
+}
+
+/** Trace a calibration test's outline until Stop; on the Virtual Laser its window draws it, as Frame does. */
+export async function frameTest(path: [number, number][], m: Machine) {
+  const s = getState();
+  if (!simulating(s)) return api.frameXtoolV2(s.session, path, m, 0);
+  openSimWindow().catch(() => {});
+  setState({ simFrame: { shapes: [path], loops: true }, framing: true, dotOn: false });
+}
+
 /** Hold the red dot at the middle of the field, until it's pressed again, Stop, Frame or Start (the user, 2026-12-23). */
 export const showRedDot = () => holdTab(async () => {
   const s = getState(), m = s.machine;
@@ -787,8 +807,9 @@ export async function pauseResume() {
   await api.realtime(s.session, resume ? 0x7e : 0x21);
 }
 
-/** Lasers with auto focus on a link that has it (ComMarker COX on USB): the head finds the best height with its sensor. */
-export const canAutoFocus = (s = getState()) => linkCaps(s).autoFocus;
+/** Lasers with auto focus PiLight can start: on a link that has it (ComMarker COX on USB) the head finds the best height with
+ *  its sensor; a G-code laser does it itself, on its focus macro's commands. */
+export const canAutoFocus = (s = getState()) => linkCaps(s).autoFocus || !!focusMacro(s.machine);
 
 /** Plugins' part before the laser measures or focuses. False: it isn't to go on, and the user has been told why. */
 async function pluginsReady(): Promise<boolean> {
@@ -809,14 +830,52 @@ export async function focusLaser() {
   if (now !== PILIGHT) return focusByPlugin(now);
   const s = getState();
   if (!s.connected || !s.machine) return toast(t("Connect to the device first."), "error");
+  const macro = focusMacro(s.machine);
+  if (macro) return focusByMacro(macro);
+  // a galvo card's sensor only measures, so PiLight needs the lens's distance; a Ruida knows its own
+  const own = !capsFor(s.machine).galvoCard;
+  // each lens has its own (the user, 2026-12-27)
+  const distance = s.machine.galvo?.focusDistance ?? 0;
+  if (!own && !(distance > 0)) {
+    setState({ machineDraft: s.machine });
+    return toast(t("Enter the Focus distance for this lens first (under Features), then press Focus."), "error");
+  }
+  if (own && simulating(s)) return toast(t("The Virtual Laser can't focus, so nothing moves."), "info");
+  if (simulating(s)) return toast(t("The Virtual Laser has no height sensor, so nothing moves. A real one would focus at {d}.", { d: fmtLen(distance, s.units) }), "info");
   setState({ measuring: true });
   if (!(await pluginsReady())) return;
   try {
-    await api.measureHeight(s.session, { x: 0, y: 0 }, placedMachine(s.machine), { kind: "sensor" });
+    await api.measureHeight(s.session, { x: 0, y: 0 }, placedMachine(s.machine), own ? { kind: "own" } : { kind: "sensor", distance });
   } catch (e) {
     setState({ measuring: false });
     toast(String(e), "error");
   }
+}
+
+/** A G-code laser focuses itself: send what starts it. */
+async function focusByMacro({ gcode, name, confirm }: Macro) {
+  const lines = macroLines(gcode);
+  if (simulating(getState())) return toast(t("The Virtual Laser can't focus, so nothing moves. A real one would be sent: {v}", { v: lines.join(" · ") }), "info");
+  if (confirm && !(await ask(t("Run “{name}”?\n\n{v}", { name, v: lines.join("\n") }), { title: t("Run macro"), kind: "info", okLabel: t("Run"), cancelLabel: t("Cancel") }))) return;
+  if (!(await pluginsReady())) return;
+  for (const line of lines) {
+    try {
+      await api.sendLine(getState().session, line);
+    } catch (e) {
+      return toast(t("Macro “{name}” stopped at {line}: {e}", { name, line, e: String(e) }), "error");
+    }
+  }
+}
+
+/** Read the height sensor, moving nothing: what it says comes back as a height event with `distance`. */
+export async function readSensor() {
+  const s = getState();
+  if (!s.machine) return;
+  setState({ measuring: true });
+  await api.measureHeight(s.session, { x: 0, y: 0 }, s.machine, { kind: "sensor" }).catch((e) => {
+    setState({ measuring: false });
+    toast(String(e), "error");
+  });
 }
 
 export async function stopLaser() {
@@ -991,13 +1050,21 @@ export function rotaryJog(dir: 1 | -1, step: number, feed: number) {
 export const zLine = (m: Machine, up: number) => `$J=G91 G21 Z${((m.zReverse ? -1 : 1) * up).toFixed(3)} F600`;
 
 /** The Move pane has Z buttons: Device Settings ▸ Motorized Z is on, and the laser takes G-code Z moves (the user,
- *  2026-12-22, PiLight#137). The other drivers' jogs are X and Y only. */
-export const canJogZ = (m: Machine | null | undefined) => !!m?.zAxis && m.motion !== "galvo" && (capsFor(m).grblCommands || capsFor(m).typedGcode);
+ *  2026-12-22, PiLight#137). A laser that focuses itself has a powered Z too (the user, 2026-12-27); a galvo card needs
+ *  the sensor, to check the way up. */
+export function canJogZ(m: Machine | null | undefined) {
+  if (!m) return false;
+  const c = capsFor(m), focuses = c.autoFocusSetting && !!m.autoFocus;
+  return c.jogZ && (m.motion === "galvo" ? c.galvoCard && focuses : !!m.zAxis || focuses);
+}
+
+/** What a galvo card needs to know besides: its Z steps per mm (the COX's when nobody has said). */
+const zSteps = (s: AppState) => (s.machine && capsFor(s.machine).galvoCard && !simulating(s) ? ` K${s.machine.galvo?.zStepsPerMm || 800}` : "");
 
 export function jogZ(up: number) {
   const s = getState();
   if (!s.machine || !s.connected || s.progress?.running || !canJogZ(s.machine)) return;
-  api.sendLine(s.session, zLine(s.machine, up)).catch((e) => toast(String(e), "error"));
+  api.sendLine(s.session, zLine(s.machine, up) + zSteps(s)).catch((e) => toast(String(e), "error"));
 }
 
 /** Rotary test: turn the object once round (its circumference on the surface), then back to where it was.
@@ -1005,6 +1072,15 @@ export function jogZ(up: number) {
 export function rotaryTest() {
   const s = getState();
   if (!s.machine || !s.connected) return toast(t("Connect to the device first."), "error");
+  if (simulating(s)) {
+    if (s.progress?.running && !s.framing) return toast(t("The laser is still running a job. Stop it or wait for it to finish."), "info");
+    const { tabId } = s;
+    // once its window is there to show it
+    openSimWindow()
+      .then(() => { const m = getState().machine; if (m && getState().tabId === tabId) setState({ simTurn: testTurn(m, Date.now()) }); })
+      .catch((e) => toast(String(e), "error"));
+    return;
+  }
   // galvo cards turn the motor by steps: one turn of the roller / chuck, then back
   if (s.machine.motion === "galvo") {
     const per = rotarySteps(s.machine.rotary);

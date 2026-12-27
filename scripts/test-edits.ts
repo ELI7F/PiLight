@@ -556,6 +556,34 @@ function check(ok: unknown, what: string) {
     const lp = parseLbrn(`<LightBurnProject>${[["Cut", "0.038"], ["Cut", "-0.1"], ["Cut", "0"], ["Scan", "0.05"]].map(([k, v], i) => `<CutSetting type="${k}"><index Value="${i}"/><kerf Value="${v}"/><SubLayer type="Cut" index="1"><kerf Value="0.2"/></SubLayer></CutSetting>`).join("")}</LightBurnProject>`);
     check(lp.layers.map((l) => `${M.modeChoice(l.settings as any)} ${l.settings.kerfOffset ?? 0}`).join() === "cut 0.038,cut -0.1,line 0,fill 0", "LightBurn designs bring their kerf offset, as Cut layers");
     check(lp.layers.every((l) => l.subs[0].cut && l.subs[0].kerfOffset === 0.2), "and so do their sub-layers");
+    // LightBurn's minimum power: the power in corners. 0 (files from lasers without it), one as high as the power, and
+    // rows leave it unset: the same as Power
+    const mins = [["Cut", "20", "60"], ["Cut", "0", "60"], ["Cut", "60", "60"], ["Scan", "20", "60"], ["Offset", "20", "60"]];
+    const cutOf = ([k, lo, hi]: string[], i: number) => `<CutSetting type="${k}"><index Value="${i}"/><minPower Value="${lo}"/><maxPower Value="${hi}"/></CutSetting>`;
+    const cm = importLightBurn(`<LightBurnLibrary><Material name="Ply">${mins.map((c, i) => `<Entry Thickness="3" Desc="Edge">${cutOf(c, i)}</Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
+    const pm = parseLbrn(`<LightBurnProject>${mins.map(cutOf).join("")}</LightBurnProject>`);
+    check(cm.map((e) => e.settings.cornerPower ?? "-").join() === "20,-,-,-,20" && pm.layers.map((l) => l.settings.cornerPower ?? "-").join() === "20,-,-,-,20", "LightBurn's minimum power comes in as the power in corners");
+    // two tubes: which burn, and the second's powers. One that burns alone gives the layer its powers
+    const tube = (e1: number, e2: number) => `<minPower Value="10"/><maxPower Value="20"/><minPower2 Value="15"/><maxPower2 Value="30"/><enableLaser1 Value="${e1}"/><enableLaser2 Value="${e2}"/>`;
+    const tubes = [[1, 0], [0, 1], [1, 1]].map(([a, b], i) => `<CutSetting type="Cut"><index Value="${i}"/>${tube(a, b)}</CutSetting>`);
+    const said = (s: any) => [s.laserSource || "1", s.cornerPower, s.powerMax, s.cornerPower2 ?? "-", s.power2 ?? "-"].join(" ");
+    const want2 = "1 10 20 - -,2 15 30 - -,both 10 20 15 30";
+    check(parseLbrn(`<LightBurnProject>${tubes.join("")}</LightBurnProject>`).layers.map((l) => said(l.settings)).join() === want2, "LightBurn designs bring which tubes burn, and their powers");
+    const tl = importLightBurn(`<LightBurnLibrary><Material name="Ply">${tubes.map((c) => `<Entry Thickness="3" Desc="Edge">${c}</Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
+    check(tl.map((e) => said(e.settings)).join() === want2, "and so do its libraries");
+    A.applyEntry(lay.id, { ...tl[2], id: "both" });
+    check(now().power2 === 30 && !differences(now(), tl[2]).length, "a setting for both tubes goes on a layer");
+    S.updateLayer(lay.id, { power2: 40 });
+    check(differences(now(), tl[2]).includes("power2"), "a changed second power shows");
+    A.applyEntry(lay.id, entry);
+    check(now().power2 === undefined && now().cornerPower2 === undefined, "a setting without a second power takes it off again");
+    A.applyEntry(lay.id, { ...entry, id: "low", settings: { ...entry.settings, powerMax: 60, cornerPower: 20 } } as any);
+    check(now().cornerPower === 20, "a material sets it");
+    A.applyEntry(lay.id, entry);
+    check(now().cornerPower === undefined && !differences(now(), entry).length, "and a material without it takes it off again");
+    S.updateLayer(lay.id, { cornerPower: 10 });
+    check(differences(now(), entry).join() === "cornerPower", "one the setting doesn't have shows as changed");
+    S.updateLayer(lay.id, { cornerPower: undefined });
     const lt = importLightBurn(`<LightBurnLibrary><Material name="Gold">${[["Base", "14K Rose", "Scan"], ["Cut", "10-14K Cut", "Cut"], ["Thin Sheet", "Cut", "Cut"], ["Dark", "General", "Scan"]].map(([d, n, k]) => `<Entry Thickness="-1.0000" Desc="${d}" NoThickTitle="${n}"><CutSetting type="${k}"><speed Value="10"/></CutSetting></Entry>`).join("")}</Material></LightBurnLibrary>`, null).entries;
     check(lt.map((e) => typeAndName(e)).join("|") === "Fill · 14K Rose, Base|Cut · 10-14K|Cut · Thin Sheet|Fill · Dark", "LightBurn's titles tell settings apart and say which are cuts");
     check(lb.map((e) => libraryType(e)).join() === "cut,line", "LightBurn settings named Cut come in as cuts");
@@ -1475,6 +1503,37 @@ function check(ok: unknown, what: string) {
       check(M.readOwn([own]).length === 1 && back.base === m.base && !!back.cut === !!m.cut && back.e0 / m.e0 < 2.1 && m.e0 / back.e0 < 2.1, `one made from ${k} is like it`);
     }
     check(M.usualMaterial({ motion: "galvo", kind: "fiber" }) === "stainless" && M.usualMaterial({ motion: "galvo", kind: "co2" }) === "plywood" && M.usualMaterial({ motion: "gantry", kind: "diode" }) === "plywood", "what starts on the bed");
+  }
+
+  // Test rotation on the Virtual Laser
+  {
+    const R = await import("../src/lib/rotarySim");
+    const m = (motion: string, kind: string) => ({ motion, rotary: { kind, objectDiameter: 80, rollerDiameter: 40 } }) as any;
+    const g = R.testTurn(m("gantry", "roller"), 1000), roll = R.testTurn(m("galvo", "roller"), 0), chuck = R.testTurn(m("galvo", "chuck"), 0);
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+    check(near(g.surface, Math.PI * 80) && near(roll.surface, Math.PI * 40) && near(chuck.surface, -Math.PI * 80), "a gantry turns the object once, a galvo its roller or chuck");
+    check(R.turnAt(g, 1000) === 0 && near(R.turnAt(g, 2500), g.surface / 2) && near(R.turnAt(g, 4000), g.surface) && near(R.turnAt(g, 5500), g.surface / 2) && R.turnAt(g, 7000) === 0, "out and back");
+    check(R.turnAt(null, 5) === 0 && R.turnAt(g, 0) === 0 && R.turnAt(g, 1e9) === 0, "and nothing before or after");
+  }
+
+  // Ask PiLight, the prompt line (ask.ts)
+  {
+    const A = await import("../src/lib/ask");
+    const St = await import("../src/lib/store");
+    const none = { aiService: "", aiUrl: "", aiModel: "" };
+    check(!A.aiReady(none) && !A.aiReady({ ...none, aiService: "claude" }) && !A.aiReady({ aiService: "gone", aiUrl: "https://x.example", aiModel: "m" }), "the line isn't there without a service and a model");
+    check(A.aiReady({ ...none, aiService: "claude", aiModel: "m" }) && !A.aiReady({ aiService: "other", aiUrl: " ", aiModel: "m" }) && A.aiUrl({ aiService: "other", aiUrl: " https://x.example/v1 " }) === "https://x.example/v1", "and is once there are both");
+    check(A.pickModel(["a", "b"], "b", "a") === "b" && A.pickModel(["a", "b"], "x", "a") === "a" && A.pickModel(["a"], "", "z") === "a" && A.pickModel(["a", "b"], "", "z") === "", "the model to start with");
+    const start = St.getState().doc;
+    St.commit({ ...start, name: "one" } as any);
+    St.commit({ ...start, name: "two" } as any);
+    const end = St.getState().doc;
+    const asked = { running: false, before: start, after: end, tab: St.getState().tabId } as any;
+    check(A.canUndoAsk(asked, St.getState()) && !A.canUndoAsk({ ...asked, tab: "other" }, St.getState()) && !A.canUndoAsk({ ...asked, after: start }, St.getState()), "Undo is there when the request changed something");
+    check(St.undoTo(start) && St.getState().doc === start && !A.canUndoAsk(asked, St.getState()), "one Undo takes all of it back");
+    check(!St.undoTo({ ...start }) && St.getState().doc === start, "and nothing happens when that design is gone");
+    St.redo(); St.redo();
+    check(St.getState().doc === end, "Redo brings it back");
   }
 
   console.log(failed ? `${failed} of ${checks} edit checks failed.` : `All ${checks} edit checks passed.`);

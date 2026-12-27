@@ -163,6 +163,12 @@ pub struct Layer {
     pub power_max: f64,
     /// percent 0..100 (grayscale images use the min..max range)
     pub power_min: f64,
+    /// percent: the power in corners, where the head slows down, on controllers that change it with the speed (Ruida:
+    /// minimum power, `crate::ruida_job`). None: `power_max` everywhere
+    pub corner_power: Option<f64>,
+    /// the second tube's own two, percent, on a layer that burns with both (`laser_source` "both"). None: as the first's
+    pub power2: Option<f64>,
+    pub corner_power2: Option<f64>,
     pub passes: u32,
     /// line interval for fill/image, mm
     pub interval: f64,
@@ -299,6 +305,9 @@ impl Default for Layer {
             speed: 10.0,
             power_max: 80.0,
             power_min: 0.0,
+            corner_power: None,
+            power2: None,
+            corner_power2: None,
             passes: 1,
             interval: 0.1,
             scan_angle: 0.0,

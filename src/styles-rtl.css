@@ -60,3 +60,22 @@ html.rtl .tb { padding: 2px 0 2px 8px; border-right: 0; border-left: 1px solid v
 html.rtl .tb-grip { margin-right: 0; margin-left: 4px; }
 html.rtl .tb .field-label { text-align: left; }
 html.rtl .tb-overflow { right: auto; left: 0; }
+
+/* "-12", not "12-" */
+html.rtl input[inputmode] {
+  direction: ltr;
+  text-align: right;
+}
+
+/* A closed branch's arrow points the way it opens. */
+html.rtl .lib-chev,
+html.rtl .laser-tree-arrow {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+/* Drawings, and the words typed on the design, are placed from the left. */
+html.rtl canvas,
+html.rtl .text-in-place {
+  direction: ltr;
+}

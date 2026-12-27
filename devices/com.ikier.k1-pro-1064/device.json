@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.ikier.k1-pro-1064",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "manufacturer": "IKIER",
   "model": "K1 Pro 1064 nm",
   "author": "PiLight",
@@ -26,5 +26,6 @@
     "usb": {},
     "wifi": {},
     "ethernet": {}
-  }
+  },
+  "macros": [{ "id": "ikier-focus", "focus": true, "name": "Autofocus", "gcode": "[ESP500]" }]
 }

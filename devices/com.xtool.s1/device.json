@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.xtool.s1",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "manufacturer": "xTool",
   "model": "S1",
   "author": "PiLight",
@@ -9,5 +9,6 @@
   "about": "USB support is experimental: try a low-power test first.",
   "laser": { "kind": "diode", "motion": "gantry", "watts": [10, 20, 40], "workArea": { "x": 498, "y": 319 }, "features": { "calibration": false } },
   "driver": { "id": "xtool-s1", "settings": { "profile": "s1" } },
-  "connect": { "start": "usb", "usb": {} }
+  "connect": { "start": "usb", "usb": {} },
+  "macros": [{ "id": "xtool-focus", "focus": true, "name": "Autofocus", "gcode": "M368" }]
 }

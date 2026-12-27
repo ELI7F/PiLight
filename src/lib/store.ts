@@ -1,5 +1,6 @@
 import type { FrameMode } from "./frame";
 import type { SimFrame } from "./simFrame";
+import type { SimTurn } from "./rotarySim";
 import { t } from "./i18n";
 import { isSubKey, patchSub, splitKey, subKey, toSub } from "./subLayers";
 import { useSyncExternalStore } from "react";
@@ -97,6 +98,8 @@ export interface AppState {
   dotOn: boolean;
   /** the frame this tab's simulated laser traces, for the Virtual Laser window to draw */
   simFrame: SimFrame | null;
+  /** Test rotation on the Virtual Laser */
+  simTurn: SimTurn | null;
   /** where the head was when the last job or frame was sent (Start From: Current position puts the job there): the
    *  canvas draws the head on the design while it runs (PiLight#86) */
   runFrom: Pt | null;
@@ -370,6 +373,7 @@ let state: AppState = {
   framing: false,
   dotOn: false,
   simFrame: null,
+  simTurn: null,
   runFrom: null,
   paused: false,
   session: 0,
@@ -548,6 +552,13 @@ export function undo() {
   setState({ doc: d, selection: state.selection.filter((id) => d.items.some((i) => i.id === id)) });
 }
 
+/** Undo until the design is this one again. False: that's no longer possible, and nothing was undone. */
+export function undoTo(doc: Doc): boolean {
+  if (!undoStack.includes(doc)) return false;
+  while (state.doc !== doc) undo();
+  return true;
+}
+
 export function redo() {
   const d = redoStack.pop();
   if (!d) return;
@@ -674,7 +685,7 @@ export function setPages(pages: Page[], activeId: string) {
 export const TAB_KEYS = [
   "doc", "pages", "pageId", "selection", "inGroup", "activeLayerId", "tangentPick", "view", "machine", "output", "outputFor", "generating", "genError",
   "projectPath", "projectName", "dirty", "connected", "connKind", "address", "status", "progress", "jobPageId", "console", "simSpeed",
-  "selectedOnly", "outputKey", "frameMode", "framing", "dotOn", "simFrame", "runFrom", "paused", "session", "materialHeight", "heightSet", "heightOk", "measuring", "heightPicking", "markPicking", "headCam",
+  "selectedOnly", "outputKey", "frameMode", "framing", "dotOn", "simFrame", "simTurn", "runFrom", "paused", "session", "materialHeight", "heightSet", "heightOk", "measuring", "heightPicking", "markPicking", "headCam",
   "heightTarget", "printCut", "laserModel", "upload", "seriesCfg", "series", "ghosts", "nodeSel", "textEditId", "imageAdjustId",
   "editItemId", "pdfPicker", "cameraDevice",
 ] as const satisfies readonly (keyof AppState)[];

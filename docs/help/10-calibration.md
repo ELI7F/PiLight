@@ -20,6 +20,9 @@ does. Results are saved to the laser as soon as you save them; press **Done** to
 Some tabs put their test on a page of its own, called **Calibration**, and take it away again when you press **Done**,
 so your own design isn't touched. While a test is burning, **Done** is greyed out: stop the job first.
 
+To see what a test does first, run it on the Virtual Laser (**View ▸ Virtual Laser**). It frames and burns in its own
+window, but always perfectly, so there's nothing to measure there and nothing worth saving.
+
 Tests that burn on a flat bed always burn with the rotary off, even if it's switched on in the Rotary pane.
 
 <!-- screenshot: the Calibrate Laser dialog on a galvo laser, Galvo lens tab, with its numbered steps -->
@@ -235,8 +238,10 @@ up with where the laser burns, so photos on the canvas show exactly where things
 
 1. Press **Align the camera…** (or **Align again…**). The **Align camera** window opens.
 2. Pick the camera over your laser, or **Use a photo of the bed…** taken from directly above. Press **Next**.
-3. Lay a letter sheet of black scratch paper landscape near the middle of the bed and focus on it. Change the
-   speed and power if they don't suit your laser, then press **Run**. PiLight engraves nine small squares.
+3. Lay a letter sheet of black scratch paper landscape near the middle of the bed and focus on it. On a larger bed,
+   PiLight spreads the squares over **The whole work area** instead: lay a piece of black paper or card under each of
+   the nine places shown. Change the speed and power if they don't suit your laser, then press **Run**. PiLight
+   engraves nine small squares.
 4. Press **Squares are engraved — take picture**. PiLight finds the squares by itself. If it needs help, click the
    centre of each square in turn as it asks.
 5. Press **Check alignment**. PiLight shows the accuracy (average and worst square). Leave **Correct lens distortion
@@ -244,6 +249,11 @@ up with where the laser burns, so photos on the canvas show exactly where things
 6. Press **Save alignment**. Your own design isn't touched.
 
 The camera must not move after this. Align again if you bump it or change the lid height.
+
+**Off toward the edges of a large bed?** The lens bends the picture more the further you go from its middle, and PiLight
+only knows how much as far out as the squares go. Set **Squares over** to **The whole work area** and align again. The
+height matters too: something thicker or thinner than what you aligned with looks shifted, more so toward the edges, so
+lay the squares at the height of the material you'll use.
 
 A camera over the bed is lined up with the burn, so it can't measure the laser's own size. For that, use the
 [Scale](#scale-with-a-ruler) tab.

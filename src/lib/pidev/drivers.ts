@@ -67,6 +67,8 @@ export interface DriverCaps {
   bedZ?: number;
   /** the laser's Auto focus setting gives a Focus button */
   autoFocus?: boolean;
+  /** the Move pane can move its powered Z, though it takes no G-code */
+  jogZ?: boolean;
   /** its cameras come with the driver: the head camera (gantries with the device's camera data) or the field
    *  camera the laser straightens itself (galvos, and gantries without camera data) */
   cameras?: boolean;
@@ -163,13 +165,13 @@ export interface DriverDescriptor {
 
 /** Fields only some lasers have: shown only where a driver or device lists them (and Z only with a Z axis). Every
  *  other standard field shows on every laser unless a device hides it. */
-export const LASER_FIELDS = ["frequency", "qPulse", "laserSource", "airLevel", "zOffset", "zStep", "wobble"];
+export const LASER_FIELDS = ["frequency", "qPulse", "laserSource", "airLevel", "zOffset", "zStep", "wobble", "cornerPower"];
 
 /** Layer field keys every driver shares (the `Layer` settings in the layer pane). */
 export const STANDARD_FIELDS = [
   "speed", "power", "powerMin", "passes", "interval", "scanAngle", "overscan", "bidir", "dither", "airAssist",
   "airLevel", "zOffset", "zStep", "frequency", "qPulse", "laserSource", "wobble", "crosshatch", "tabs", "overcut",
-  "leadIn", "perforate",
+  "leadIn", "perforate", "cornerPower",
 ];
 
 const n = (min?: number, max?: number, hint?: string): SettingSpec => ({ type: "number", min, max, hint });
@@ -344,7 +346,7 @@ export const DRIVERS: DriverDescriptor[] = [
     motion: ["galvo"], kinds: ["fiber", "mopa", "uv", "co2"], links: ["usb"],
     baseByKind: { ...GALVO_BASES, co2: "commarker-cox" },
     // power: fiber and MOPA as a level of their own; CO2 and UV by the COX's RF CO2 mapping
-    caps: { autoFocus: true, galvoRotary: true, galvoZ: true },
+    caps: { autoFocus: true, jogZ: true, galvoRotary: true, galvoZ: true },
     connect: { kinds: [["usb-galvo", "USB"]], links: { usb: "usb-galvo" } },
     layerFields: {
       default: GALVO_FIELDS, optional: ["qPulse", ...Z],
@@ -352,6 +354,7 @@ export const DRIVERS: DriverDescriptor[] = [
       limits: { power: { min: 0, max: 100 }, frequency: { min: 1, max: 4000 }, speed: { min: 1, max: 20000 } },
     },
     settings: { ...GALVO_SETTINGS, zStepsPerMm: n(0, undefined, t("Powered Z: motor steps per mm (0: not known, so jobs don't move Z)")),
+      focusDistance: n(0, 400, t("What the height sensor reads when this lens is in focus, mm (0: not known, so Focus asks)")),
       sourceOutput: n(-1, 31, t("Two sources: the card output, from 0, that picks one (-1: none)")), sourceHigh: b(t("Level of that output for the blue source: on = high")),
       irScale1: n(0, undefined, t("Galvo 1 scale with the infrared source, % (0: as the blue one)")), irScale2: n(0, undefined, t("Galvo 2 scale with the infrared source, %")),
       jobOutput: n(-1, 31, t("A card output, from 0, held on while a job burns, such as a fan's (-1: none)")) },
@@ -445,8 +448,12 @@ export const DRIVERS: DriverDescriptor[] = [
     note: t("Ruida support is new: it has cut and engraved on real lasers, but framing and the current position may not work right yet. Stay at the laser, and try a small job at low power first."),
     motion: ["gantry"], kinds: ["co2"], links: ["usb", "ethernet", "wifi", "file"],
     baseByKind: { co2: "co2-ruida" },
-    caps: { jog: true, noRotary: true },
+    caps: { jog: true, noRotary: true, autoFocus: true, jogZ: true },
     options: {
+      tubes: {
+        values: ["1", "2"], default: "1", hint: t("Two: each layer picks laser 1, laser 2 or both, with a power for each"),
+        user: { label: t("Laser tubes"), values: { "1": t("One"), "2": t("Two") } },
+      },
       jobStart: {
         values: ["panel", "run"], default: "panel", hint: t("Start stores the job on the laser and you press Start on its panel, or the laser runs it as soon as it arrives"),
         caps: { panel: { panelStart: true } },
@@ -460,7 +467,7 @@ export const DRIVERS: DriverDescriptor[] = [
     },
     connect: { kinds: [["ruida", "Network"], ["serial", "USB"]], links: { usb: "serial", ethernet: "ruida", wifi: "ruida" } },
     layerFields: {
-      default: ["speed", "power", "passes", "interval", "scanAngle", "overscan", "bidir", "dither", "airAssist", "tabs", "overcut", "leadIn", "perforate"],
+      default: ["speed", "power", "passes", "interval", "scanAngle", "overscan", "bidir", "dither", "airAssist", "tabs", "overcut", "leadIn", "perforate", "cornerPower"],
       optional: [],
       limits: { power: { min: 0, max: 100 }, speed: { min: 0.1, max: 2000 } },
     },

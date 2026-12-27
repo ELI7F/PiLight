@@ -6,10 +6,10 @@ import { layerFieldsFor } from "../lib/pidev/layerFields";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { open as openFile, save as saveFile } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/api";
-import { stopLaser } from "../lib/actions";
+import { frameTest, runTest, stopLaser } from "../lib/actions";
 import { takeDrops } from "../lib/dropTarget";
 import { calDoc, defaultPaper, PAPERS, rememberBurn, scalesOf, uncalibrated, type CalCard, type CalFit, type CalPhoto, type Paper, type RulerLengths } from "../lib/galvoCal";
-import { getState, makeLayer, useStore } from "../lib/store";
+import { makeLayer, useStore } from "../lib/store";
 import type { FieldCorrection, Machine } from "../lib/types";
 import { fmtLen } from "../lib/units";
 import { Num, Segmented } from "./fields";
@@ -90,13 +90,13 @@ export function GalvoCalibrate({ m, onSave }: { m: Machine; onSave: (c: FieldCor
       burning.current = "asked";
       if (m.galvo) rememberBurn("lens", m.id, scalesOf(m.galvo));
       const layer = makeLayer(0, { name: "Calibration", powerMax: v.power, powerMin: v.power, speed: v.speed, frequencyKhz: v.frequencyKhz, pulseNs: v.pulseNs, airAssist: false });
-      await api.sendXtoolV2Job(getState().session, calDoc(card, layer), raw, 0);
+      await runTest(calDoc(card, layer), raw);
     });
   // galvo frames loop until stopped: one button for both
   const frame = () =>
     framing
       ? act("stop", async () => { await stopLaser(); setFraming(false); setFramed(true); })
-      : act("frame", async () => { if (card) { await api.frameXtoolV2(getState().session, card.outline, raw, 0); setFraming(true); } });
+      : act("frame", async () => { if (card) { await frameTest(card.outline, raw); setFraming(true); } });
   // leaving the tab stops a frame
   const framingRef = useRef(framing);
   framingRef.current = framing;

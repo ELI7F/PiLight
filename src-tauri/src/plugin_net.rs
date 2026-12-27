@@ -27,6 +27,9 @@ pub struct Request {
     body: Option<String>,
     /// ms
     timeout: u64,
+    /// a password the user typed for the plugin, which it doesn't see
+    #[serde(default)]
+    auth: Option<crate::secrets::Auth>,
 }
 #[derive(serde::Serialize)]
 pub struct Answer {
@@ -185,21 +188,26 @@ pub fn plugin_device(url: String) -> Result<String, String> {
 
 /// Do a plugin's request, if it's for one of the devices it's `allowed` and not for one of the user's `lasers`.
 #[tauri::command]
-pub async fn plugin_request(request: Request, allowed: Vec<String>, lasers: Vec<String>) -> Result<Answer, String> {
-    checked(request, allowed, lasers, send).await
+pub async fn plugin_request(app: tauri::AppHandle, plugin: String, request: Request, allowed: Vec<String>, lasers: Vec<String>) -> Result<Answer, String> {
+    checked(app.config().identifier.clone(), plugin, request, allowed, lasers, send).await
 }
 /// The same for one that asks for a picture.
 #[tauri::command]
-pub async fn plugin_picture(request: Request, allowed: Vec<String>, lasers: Vec<String>) -> Result<String, String> {
-    checked(request, allowed, lasers, picture).await
+pub async fn plugin_picture(app: tauri::AppHandle, plugin: String, request: Request, allowed: Vec<String>, lasers: Vec<String>) -> Result<String, String> {
+    checked(app.config().identifier.clone(), plugin, request, allowed, lasers, picture).await
 }
-async fn checked<T: Send + 'static>(request: Request, allowed: Vec<String>, lasers: Vec<String>, go: fn(&Request, &str, u16, Vec<SocketAddr>) -> Result<T, String>) -> Result<T, String> {
+async fn checked<T: Send + 'static>(app: String, plugin: String, mut request: Request, allowed: Vec<String>, lasers: Vec<String>, go: fn(&Request, &str, u16, Vec<SocketAddr>) -> Result<T, String>) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (_, host, port) = device(&request.url)?;
         if !allowed.contains(&named(&host, port)) {
             return Err("The user hasn't allowed that device.".into());
         }
         let at = whereabouts(&host, port, &lasers)?;
+        if let Some(a) = request.auth.take() {
+            let h = a.header(&app, &plugin)?;
+            request.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(&h.0));
+            request.headers.push(h);
+        }
         go(&request, &host, port, at)
     })
     .await
@@ -252,8 +260,8 @@ mod tests {
 
     #[test]
     fn a_device_must_be_allowed() {
-        let r = |url: &str| Request { url: url.into(), method: "GET".into(), headers: vec![], body: None, timeout: 200 };
-        let ask = |url: &str, allowed: &[&str]| tauri::async_runtime::block_on(plugin_request(r(url), allowed.iter().map(|s| s.to_string()).collect(), vec!["10.255.255.1".into()])).err().unwrap();
+        let r = |url: &str| Request { url: url.into(), method: "GET".into(), headers: vec![], body: None, timeout: 200, auth: None };
+        let ask = |url: &str, allowed: &[&str]| tauri::async_runtime::block_on(checked("app".into(), "a.b".into(), r(url), allowed.iter().map(|s| s.to_string()).collect(), vec!["10.255.255.1".into()], send)).err().unwrap();
         assert!(ask("http://10.255.255.2/", &[]).contains("allowed"));
         assert!(ask("http://10.255.255.2:81/", &["10.255.255.2:80"]).contains("allowed"));
         // allowed before it became a laser
@@ -283,7 +291,7 @@ mod tests {
 
     #[test]
     fn sends_and_answers() {
-        let r = |method: &str, body: Option<&str>| Request { url: "http://plug.local/rpc?x=1".into(), method: method.into(), headers: vec![("Authorization".into(), "Bearer t".into())], body: body.map(Into::into), timeout: 3000 };
+        let r = |method: &str, body: Option<&str>| Request { url: "http://plug.local/rpc?x=1".into(), method: method.into(), headers: vec![("Authorization".into(), "Bearer t".into())], body: body.map(Into::into), timeout: 3000, auth: None };
         let (at, got) = serve(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"on\":true}".to_vec());
         let a = send(&r("POST", Some("{\"id\":1}")), "plug.local", 80, vec![at]).unwrap();
         assert_eq!((a.status, a.kind.as_str(), a.text.as_str()), (200, "application/json", "{\"on\":true}"));
@@ -304,7 +312,7 @@ mod tests {
     #[test]
     fn a_picture_comes_whole() {
         let ask = |reply: Vec<u8>| {
-            let r = Request { url: "http://cam.local/capture".into(), method: "GET".into(), headers: vec![], body: None, timeout: 3000 };
+            let r = Request { url: "http://cam.local/capture".into(), method: "GET".into(), headers: vec![], body: None, timeout: 3000, auth: None };
             picture(&r, "cam.local", 80, vec![serve(reply).0])
         };
         let with = |head: &str, b: &[u8]| [format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\n").as_bytes(), b].concat();

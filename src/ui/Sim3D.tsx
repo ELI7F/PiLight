@@ -10,13 +10,13 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { dotAt, type SimFrame } from "../lib/simFrame";
 import { requestPreview, setSpeed, type SimSource } from "../lib/simLink";
-import { angleFor, aroundFraction, circumference, rotaryOn, surfaceFrom } from "../lib/rotarySim";
+import { angleFor, aroundFraction, circumference, rotaryOn, surfaceFrom, turnAt } from "../lib/rotarySim";
 import { themeColor, useThemeSeq } from "../lib/themes";
 import type { Machine } from "../lib/types";
 import appIcon from "../assets/app-icon.svg";
 import { ICON_BLUE } from "../lib/themes";
 import { BUILT_IN, likeThis, onBed, ownMaterials, saveOwn, setOnBed, simMaterial, usualMaterial, type OwnMaterial, type SimMaterial } from "../lib/simMaterials";
-import { layerFieldsFor } from "../lib/pidev/layerFields";
+import { layerFieldsFor, twoTubes } from "../lib/pidev/layerFields";
 import { SimMaterialEditor } from "./SimMaterialEditor";
 import { MenuIcon } from "./MenuIcon";
 
@@ -59,7 +59,7 @@ function useOwn(): [OwnMaterial[], (l: OwnMaterial[]) => void] {
   return [own, (l) => { saveOwn(l); window.dispatchEvent(new Event(OWN_CHANGED)); }];
 }
 /** Its light goes through this material or bounces off. Not said of a laser with two sources: either may be used. */
-const barelyMarks = (m: Machine, mat: SimMaterial) => !!mat.hardly?.includes(m.kind) && !layerFieldsFor(m).has("laserSource");
+const barelyMarks = (m: Machine, mat: SimMaterial) => !!mat.hardly?.includes(m.kind) && (!layerFieldsFor(m).has("laserSource") || twoTubes(m));
 
 /** One virtual laser. Not `shown`: it keeps its burns, and goes on burning, unseen. */
 export function Sim3D({ src, shown }: { src: SimSource; shown: boolean }) {
@@ -774,7 +774,7 @@ function build(el: HTMLDivElement, src: SimSource, mat: SimMaterial) {
     cur.lerp(target, galvo ? 1 : Math.min(1, dt * 18));
     // rotary: the head only moves along X over the top of the cylinder, which turns
     const hx = rot ? cur.x - AL / 2 : wx(cur.x), hz = rot ? 0 : wz(cur.y);
-    if (cyl) cyl.rotation.x = angleFor(m, cur.y);
+    if (cyl) cyl.rotation.x = angleFor(m, cur.y + turnAt(src.turn, Date.now()));
     const firing = now - lastBurn < 120 || (!!st && st.s > 0 && st.state === "Run");
 
     if (!galvo) {

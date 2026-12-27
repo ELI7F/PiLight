@@ -1,4 +1,4 @@
-// AI assistants working in PiLight (Preferences ▸ Assistant): the tools listed in mcpTools.json,
+// AI assistants working in PiLight (Preferences ▸ AI Assistant): the tools listed in mcpTools.json,
 // carried out here on the open design. Rust (src-tauri/src/mcp.rs) runs the MCP server and
 // forwards each tool call as an `mcp-call` event; the answer goes back with `mcp_reply`.
 // Every change is a normal edit: on the canvas straight away, and undoable.
@@ -11,6 +11,7 @@ import { workArea } from "./workArea";
 import { canClean, findLayer as findLayerOrSub, fullName, isSubKey, splitKey, subKey } from "./subLayers";
 import { listen } from "@tauri-apps/api/event";
 import { api, inTauri } from "./api";
+import { aiReady, askStep } from "./ask";
 import TOOLS from "./mcpTools.json";
 import { getPrefs } from "./prefs";
 import { tabLabels } from "./tabs";
@@ -56,12 +57,16 @@ export function applyMcpPrefs() {
 export function initMcp() {
   if (!inTauri) return () => {};
   applyMcpPrefs().then((info) => info?.error && getPrefs().mcpEnabled && toast(`Assistant connection: ${info.error}`, "error"));
-  const un = listen<{ id: number; params: { name?: string; arguments?: Args } }>("mcp-call", async (e) => {
+  const un = listen<{ id: number; params: { name?: string; arguments?: Args; line?: boolean } }>("mcp-call", async (e) => {
     const { id, params } = e.payload;
     try {
-      if (!getPrefs().mcpEnabled) throw new Error("Assistants are switched off in PiLight ▸ Preferences ▸ Assistant.");
+      const line = params.line === true; // from the prompt line in the toolbar (ask.ts)
+      if (line) {
+        if (!aiReady(getPrefs())) throw new Error("Ask PiLight is switched off.");
+        askStep(TITLES.get(params.name ?? "") ?? "");
+      } else if (!getPrefs().mcpEnabled) throw new Error("Assistants are switched off in PiLight ▸ Preferences ▸ AI Assistant.");
       // the tool works on the laser tab in front, which stays in front until it's done (laser tabs)
-      const r = await holdTab(() => runTool(params.name ?? "", params.arguments ?? {}));
+      const r = await holdTab(() => runTool(params.name ?? "", params.arguments ?? {}, line));
       await api.mcpReply(id, wrap(r), null);
     } catch (err) {
       await api.mcpReply(id, null, err instanceof Error ? err.message : String(err)).catch(() => {});
@@ -81,11 +86,11 @@ const READ_ONLY = new Set((TOOLS as { name: string; annotations?: { readOnlyHint
 const TITLES = new Map((TOOLS as { name: string; title?: string }[]).map((t) => [t.name, t.title ?? t.name]));
 
 /** Carry out one tool call (exported for scripts/test-text.ts). */
-export async function runTool(name: string, a: Args): Promise<Result> {
+export async function runTool(name: string, a: Args, quiet = false): Promise<Result> {
   const f = HANDLERS[name];
   if (!f || !KNOWN.has(name)) throw new Error(`PiLight has no tool called ${name}.`);
-  // show the user something is happening (the action's own message, if any, follows)
-  if (!READ_ONLY.has(name)) toast(`Assistant: ${TITLES.get(name)}`);
+  // show the user something is happening (the action's own message, if any, follows); the prompt line has its own box
+  if (!quiet && !READ_ONLY.has(name)) toast(`Assistant: ${TITLES.get(name)}`);
   return f(a);
 }
 
@@ -258,7 +263,7 @@ function layerOut(l: Layer, count: number) {
 /** Moving the laser: only when connected, and only if the user allows assistants to. */
 function canMove() {
   const s = getState();
-  if (!getPrefs().mcpAllowMotion) throw new Error("Moving the laser is switched off for assistants (PiLight ▸ Preferences ▸ Assistant).");
+  if (!getPrefs().mcpAllowMotion) throw new Error("Moving the laser is switched off for assistants (PiLight ▸ Preferences ▸ AI Assistant).");
   if (!s.connected || !s.machine) throw new Error("PiLight isn't connected to a laser.");
   if (s.progress?.running || s.upload || s.framing) throw new Error("The laser is busy with a job or a frame. Wait until it's idle.");
   return s.machine;

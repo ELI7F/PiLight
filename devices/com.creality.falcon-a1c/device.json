@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.creality.falcon-a1c",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "manufacturer": "Creality",
   "model": "Falcon A1C",
   "author": "PiLight",
@@ -9,5 +9,6 @@
   "verified": true,
   "laser": { "kind": "diode", "motion": "gantry", "watts": [5, 10], "workArea": { "x": 150, "y": 150 }, "features": { "zAxis": true, "camera": true } },
   "driver": { "id": "grbl" },
-  "connect": { "start": "usb", "usb": {} }
+  "connect": { "start": "usb", "usb": {} },
+  "macros": [{ "id": "creality-focus", "focus": true, "name": "Autofocus", "gcode": "$HZ1" }]
 }

@@ -3,6 +3,7 @@
 //   - each of its lasers sets up from its driver's profile, at every power, and joins the catalog once;
 //   - a .pidev zip reads the same as its folder, and bad devices and G-code templates are refused.
 // Run with `npm run test-devices` (bundled by esbuild, run by node; the built-in profiles come from Rust).
+import { focusMacro } from "../src/lib/macros";
 import { newPlasmaCutter, newPlasmaTable, PLASMA_TABLES, plasmaOf, usesFireControl } from "../src/lib/plasma";
 import { readPlasma } from "../src/lib/plasmaPath";
 import { execFileSync } from "node:child_process";
@@ -18,7 +19,7 @@ import { pickSerialPort, socketOf } from "../src/lib/serialPorts";
 import { nothingToCalibrate, tabsFor } from "../src/ui/CalibrateDialog";
 import { checklistSteps, seenDone } from "../src/ui/SetupChecklist";
 import { entriesOf, firstOf } from "../src/ui/LaserTree";
-import { heldToRanges, layerFieldsFor } from "../src/lib/pidev/layerFields";
+import { heldToRanges, laserSources, layerFieldsFor } from "../src/lib/pidev/layerFields";
 import { blankDevice, deviceFromMachine, nextVersion, suggestId, zipPidev } from "../src/lib/pidev/write";
 import { DRIVERS, driverById, driverFields, driverOf, driverOptions, ownDriver } from "../src/lib/pidev/drivers";
 import { fillDriverOptions, makerMacros, rebaseOnDevice, reportedModelPatch, stamp, updateFromDevice, userChanges, withMakerValue } from "../src/lib/pidev/deviceUpdates";
@@ -644,13 +645,16 @@ writeFileSync(join(root, "target/catalog-machines.json"), JSON.stringify(LASER_C
 // (the old checks, as they were in src/lib/actions/laser.ts and the UI before 2026-12-06)
 {
   type S = { machine: Machine; connKind: string };
+  const capsAuto = (m: Machine) => !!m.autoFocus && (m.controller === "bsl" || m.controller === "ruida");
   const ownFocus = (m: Machine) => m.controller === "xtool" && m.family === "xtool-v2";
   const old = {
     canMeasureHeight: (m: Machine) => ownFocus(m) && (!!xtoolProfileFor(m) || m.motion === "galvo" || m.options?.focus === "bedLift"),
     measureKind: (m: Machine) => (m.motion === "galvo" ? "center" : m.options?.focus === "bedLift" ? "bedLift" : xtoolProfileFor(m) ? "atPoint" : "none"),
     cameraFromDriver: (m: Machine) => !!xtoolProfileFor(m) || (m.controller === "xtool" && m.family === "xtool-v2"),
-    autoFocusMatters: (m: Machine) => m.controller === "bsl",
-    canAutoFocus: (s: S) => s.connKind === "usb-galvo" && s.machine.controller === "bsl" && !!s.machine.autoFocus,
+    // (and since 2026-12-27 a Ruida's own)
+    autoFocusMatters: (m: Machine) => m.controller === "bsl" || m.controller === "ruida",
+    // (since 2026-12-27 on the Virtual Laser too)
+    canAutoFocus: (s: S) => capsAuto(s.machine) && (s.connKind === "usb-galvo" || s.connKind === "virtual" || (s.connKind === "serial" && s.machine.controller === "ruida")),
     // …and since 2026-12-17 a Ruida on its USB cable (a serial port), as on the network
     upload: (s: S) => s.connKind === "xtool-v2" || s.connKind === "xtool-wifi" || (s.connKind === "serial" && s.machine.controller === "ruida"),
     buttonResumes: (s: S) => s.connKind === "xtool-v2",
@@ -908,6 +912,8 @@ writeFileSync(join(root, "target/catalog-machines.json"), JSON.stringify(LASER_C
   ok(linkCaps({ machine: m, connKind: "serial" }).plannedJob && linkCaps({ machine: m, connKind: "serial" }).upload && !linkCaps({ machine: profiles[0], connKind: "serial" }).plannedJob, "Ruida on USB: planned jobs, sent whole, as on the network (GRBL on USB isn't)");
   ok(linkCaps({ machine: m, connKind: "ruida" }).plannedJob && linkCaps({ machine: m, connKind: "ruida" }).upload && !linkCaps({ machine: m, connKind: "ruida" }).noPause, "Ruida: planned jobs, sent whole; pause works");
   ok(capsFor(m).panelStart && capsFor({ ...m, options: {} }).panelStart && !capsFor({ ...m, options: { jobStart: "run" } }).panelStart, "Ruida: Start stores the job unless the user chose to run it at once");
+  const two = { ...m, options: { ...m.options, tubes: "2" } };
+  ok(!layerFieldsFor(m).has("laserSource") && laserSources(m) === null && layerFieldsFor(two).has("laserSource") && same(laserSources(two)!.options.map(([k]) => k), ["", "2", "both"]) && laserSources(two)!.of("mopa") === "", "a Ruida with two tubes: each layer picks one or both");
   ok(capsFor(m).jog && capsFor(m).noRotary && !capsFor(m).gcodeJobs && !capsFor(m).grblCommands && !!capsFor(m).note, "Ruida: jogs, no rotary, no G-code, and says it's a first version");
   const found = { address: "10.0.0.9", connKind: "ruida" as const, model: "Ruida controller", usb: false };
   ok(fitsFound(m, found.connKind) && !fitsFound(profiles[0], "ruida"), "a Ruida found on the network fits a Ruida laser only");
@@ -1060,6 +1066,8 @@ for (const name of ["F1 / F1 Ultra", "F2", "F2 Ultra", "F2 Ultra UV"]) {
   ok(g.sourceOutput === 2 && g.sourceHigh === true && g.jobOutput === 3 && g.irScale1 === 89.58 && g.irScale2 === 89.87, "Mecpow X1: which output picks the source, and the fan's");
   ok(g.galvo1.reverse && g.galvo1.scale === 93.97 && !g.galvo2.reverse && g.galvo2.scale === 92.55 && g.maxFreqKhz === 30, "Mecpow X1: its mirrors and frequencies");
   ok(layerFieldsFor(m).has("laserSource"), "Mecpow X1: each layer picks blue or infrared");
+  // (a Ruida turns the power down in corners; the others get one power)
+  ok(!layerFieldsFor(m).has("cornerPower"), "no corner power on a galvo card");
 }
 
 // TopWisdom lasers (a prototype): USB (2026-12-25), or jobs saved as .out files (2026-12-19)
@@ -1351,6 +1359,26 @@ for (const name of ["F1 / F1 Ultra", "F2", "F2 Ultra", "F2 Ultra UV"]) {
   };
   const cox = find("ComMarker", "COX");
   ok(cox.zAxis && cox.galvo?.zStepsPerMm === 800 && layerFieldsFor(cox).has("zStep"), "COX: steps Z down in a job, 800 steps per mm");
+  // Focus: every lens its own distance, known only for the COX's 140 mm lens
+  {
+    const ms = LASER_CATALOG.find((c) => c.maker === "ComMarker")!.models;
+    const all = ms.filter((x) => /^(COX|Omni XE?\b)/.test(x.model)).map((x) => [x.model, fromCatalog(profiles, "ComMarker", x, x.powers[0])!] as const);
+    ok(all.length === 8 && all.every(([, x]) => x.autoFocus), `COX, Omni X and Omni XE have auto focus (${all.length})`);
+    ok(all.every(([n, x]) => (x.galvo?.focusDistance ?? 0) === (n.startsWith("COX") && x.bedW === 140 ? 210 : 0)), "only the COX's 140 mm lens comes with its focus distance");
+  }
+  // G-code lasers with auto focus: the macro that starts it is the Focus button, and it never turns the laser on
+  {
+    const by = LASER_CATALOG.flatMap((c) => c.models.map((x) => [`${c.maker} ${x.model}`, fromCatalog(profiles, c.maker, x, x.powers[0])!] as const)).filter(([, x]) => focusMacro(x));
+    for (const n of ["WeCreat Vision", "WeCreat Vista", "Acmer X1", "TwoTrees TS2", "Monport", "Creality Falcon A1C", "Creality Falcon2 Pro S", "IKIER K1", "Atezr L2", "Atomstack A70", "xTool S1"]) ok(by.some(([x]) => x.toLowerCase().startsWith(n.toLowerCase())), `${n} has a Focus button`);
+    ok(by.length >= 10 && by.every(([, x]) => x.macros!.filter((y) => y.focus).length === 1), `one focus macro each (${by.length})`);
+    const ts2 = by.find(([x]) => /TS2/.test(x))![1];
+    ok(focusMacro({ ...ts2, macros: [{ id: "x", name: "x", gcode: "M3 S10", focus: true }] }) === undefined, "a macro that turns the laser on is never the Focus button");
+    ok(focusMacro({ ...ts2, controller: "bjjcz", macros: ts2.macros } as Machine) === undefined, "nor on a laser that takes no G-code");
+    // a Ruida does it itself, on the lasers whose makers say they have the sensor
+    const rd = LASER_CATALOG.flatMap((c) => c.models.map((x) => fromCatalog(profiles, c.maker, x, x.powers[0])!)).filter((x) => x.controller === "ruida");
+    ok(rd.filter((x) => x.autoFocus).length >= 30 && rd.some((x) => !x.autoFocus), `Ruida lasers with auto focus (${rd.filter((x) => x.autoFocus).length} of ${rd.length})`);
+    ok(rd.every((x) => linkCaps({ connKind: "ruida", machine: x }).autoFocus === !!x.autoFocus), "and only those have a Focus button");
+  }
   const b6 = { ...find("ComMarker", "B6"), zAxis: true };
   ok(!layerFieldsFor(b6).has("zStep") && !layerFieldsFor(b6).has("zOffset"), "a JCZ galvo doesn't show Z fields that would do nothing");
   // the B6 is the B6 MOPA's hardware (the user, 2026-12-20): verified, with the same mirrors and lens

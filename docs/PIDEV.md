@@ -99,7 +99,8 @@ Everything is optional unless marked **required**. Units: mm, mm/s, %, kHz, ns, 
   "variants": [ … ],                           // §8
   "settingsPages": [ … ],                      // MakerPage, exactly as deviceTabs.ts
   "materials": { … },                          // §9
-  "macros": [ … ]                              // the manufacturer's starting macros (kept apart from the user's)
+  "macros": [ … ]                              // the manufacturer's starting macros (kept apart from the user's);
+                                               // "focus": true on the one that starts its auto focus: the Focus button
 }
 ```
 
@@ -162,7 +163,7 @@ Every driver publishes the **layer fields it can send** (§6) with sensible defa
 Rules:
 
 - Most fields (speed, power, passes, interval, overscan, tabs…) show on every laser. The laser-specific ones
-  (`frequency`, `qPulse`, `laserSource`, `airLevel`, `zOffset`, `zStep`, `wobble`) show only where the driver lists
+  (`frequency`, `qPulse`, `laserSource`, `airLevel`, `zOffset`, `zStep`, `wobble`, `cornerPower`) show only where the driver lists
   them, for all its lasers or by kind and motion (`when`: the xTool V2 driver adds frequency and wobble to its
   galvos, and Q-pulse and laser source to its MOPA galvo), or the device `show`s them. Z fields come with
   `features.zAxis`. Then the device's `hide` applies.
@@ -174,7 +175,7 @@ Rules:
 - Before a job is sent, every value is held to its range. Out-of-range values are sent at the limit, and Start says
   which ones (a message and a console line). PiLight doesn't change values for any other reason.
 - `ranges` can narrow a driver's limits, never widen them (the driver's are what the controller accepts).
-- Standard field keys: `speed`, `power`, `powerMin`, `passes`, `interval`, `scanAngle`, `overscan`, `bidir`, `dither`, `airAssist`, `airLevel`, `zOffset`, `zStep`, `frequency`, `qPulse`, `laserSource`, `wobble`, `crosshatch`, `tabs`, `overcut`, `leadIn`, `perforate`… (the `Layer` struct's fields; the spec's appendix lists them). Today's hard-coded rules become device data, e.g. the Omni 1's `"hide": ["power"]` replaces `fixedPower`.
+- Standard field keys: `speed`, `power`, `powerMin`, `passes`, `interval`, `scanAngle`, `overscan`, `bidir`, `dither`, `airAssist`, `airLevel`, `zOffset`, `zStep`, `frequency`, `qPulse`, `laserSource`, `wobble`, `crosshatch`, `tabs`, `overcut`, `leadIn`, `perforate`, `cornerPower` (a Ruida's minimum power)… (the `Layer` struct's fields; the spec's appendix lists them). Today's hard-coded rules become device data, e.g. the Omni 1's `"hide": ["power"]` replaces `fixedPower`.
 
 ## 6. Drivers (PiLight's side of the contract)
 
@@ -206,7 +207,7 @@ Drivers stay code in PiLight, so a device file can't add new behaviour on its ow
 | `xtool-v2` / `xtool-d` | `profile` (§6.3), its options (`rasterRules`, `jobFormat`, `jobStart`, `camera`, `focus`), `homeFirst`, camera and Measure data (today's `XtoolProfile`), red-dot offset |
 | `jcz` | `maxRate` (top travel speed, mm/min, for time estimates), `fieldSize`, `galvo2IsX`, axis `reverse` / `scale`, `offset` / `angle`, delays, jump speeds, `frameSpeed`, `maxSpeed`, `tickle`, `fpk`, red-dot settings |
 | `bsl` | the same galvo block as `jcz`, plus `pwm` |
-| `ruida` | `maxRate`, `accel`, `homeOnConnect`, and its options: `jobStart` (`panel`: Start stores the job and the laser's panel starts it; `run`: the laser runs it as it arrives) and `magic` (`auto`, or the controller's scrambling key as two hex digits). CO2 gantries on the network; a prototype |
+| `ruida` | `maxRate`, `accel`, `homeOnConnect`, and its options: `jobStart` (`panel`: Start stores the job and the laser's panel starts it; `run`: the laser runs it as it arrives) and `magic` (`auto`, or the controller's scrambling key as two hex digits), and `tubes` (`1`, or `2`: each layer picks a tube or both). CO2 gantries on the network; a prototype |
 | `topwisdom` | `maxRate`, `accel`. CO2 gantries with a TopWisdom controller. On USB (`connect.usb`), or PiLight saves `.out` files for a USB stick (`file`); a prototype |
 | `trocen` | `maxRate`, `accel`. CO2 gantries with a Trocen controller. PiLight saves `.ud5` files for a USB stick and can't connect (`connect`: `file` only); a prototype |
 

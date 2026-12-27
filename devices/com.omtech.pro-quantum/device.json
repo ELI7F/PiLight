@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.pro-quantum",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Pro Quantum",
   "author": "PiLight",
@@ -11,7 +11,7 @@
     "motion": "gantry",
     "watts": [60],
     "workArea": { "x": 1000, "y": 600, "origin": "rearRight" },
-    "features": { "camera": true }
+    "features": { "autoFocus": true, "camera": true }
   },
   "driver": {
     "id": "ruida",

@@ -27,6 +27,12 @@ export const api = {
   /** Preferences ▸ Assistant: switch the MCP server on / off (mcp.rs) */
   mcpConfig: (enabled: boolean, allowMotion: boolean) => invoke<McpInfo>("mcp_config", { enabled, allowMotion }),
   mcpReply: (id: number, result: unknown, error: string | null) => invoke<void>("mcp_reply", { id, result, error }),
+  /** Ask PiLight (ai.rs): one request, answered when its tools are done; fails with "stopped" after aiStop */
+  aiAsk: (id: number, url: string, model: string, text: string, fresh: boolean) => invoke<{ text: string; tokens: number; long: boolean }>("ai_ask", { id, url, model, text, fresh }),
+  aiStop: (id: number) => invoke<void>("ai_stop", { id }),
+  /** keep the key for this service ("" forgets it); false: only until PiLight quits */
+  aiKey: (url: string, key: string) => invoke<boolean>("ai_key", { url, key }),
+  aiModels: (url: string) => invoke<string[]>("ai_models", { url }),
   onUpdateProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> => listen<{ done: number; total: number }>("update-progress", (e) => cb(e.payload)),
   presets: () => invoke<Machine[]>("machine_presets"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
@@ -214,7 +220,8 @@ export const events = {
     listenLaser<{ state: "waiting" | "done" | "failed"; text: string; seconds: number }>("laser-pairing", f),
   photo: (f: (m: XtoolPhoto, session: number) => void) => listenLaser<XtoolPhoto>("xtool-photo", f),
   learn: (f: (m: { dots: DotSeen[]; error: string | null; bedV: number }, session: number) => void) => listenLaser<{ dots: DotSeen[]; error: string | null; bedV: number }>("xtool-learn", f),
-  height: (f: (h: { height: number | null; ok: boolean }, session: number) => void) => listenLaser<{ height: number | null; ok: boolean }>("xtool-height", f),
+  /** `distance`: the height sensor was only read (Device Settings ▸ Read It Now) */
+  height: (f: (h: { height: number | null; ok: boolean; distance?: number | null }, session: number) => void) => listenLaser<{ height: number | null; ok: boolean; distance?: number | null }>("xtool-height", f),
   menu: (f: (id: string) => void) => listen<string>("menu", (e) => f(e.payload)),
   /** project files were double-clicked: they wait in Rust (open_files.rs) */
   openFiles: (f: () => void) => listen("open-files", () => f()),

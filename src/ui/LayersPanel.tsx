@@ -11,7 +11,7 @@ import { Num, Section, Select, Toggle, useSpeedUnit, PopSelect } from "./fields"
 import { fmtLen, fmtSpeed } from "../lib/units";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { capsFor } from "../lib/caps";
-import { layerFieldsFor } from "../lib/pidev/layerFields";
+import { laserSources, layerFieldsFor } from "../lib/pidev/layerFields";
 import { differences, isFavorite, libraryType, summary, thicknessLabel, typeAndNameText } from "../lib/library";
 import { MODE_CHOICES, modeChoice, modeHint, modeName, modePatch, modeText, type ModeChoice } from "../lib/layerMode";
 import { applyEntry, saveLayerAsEntry, updateEntryFromLayer } from "../lib/libraryActions";
@@ -77,11 +77,10 @@ export function LayersPanel() {
   /** JCZ (EZCAD) cards: frequency and Q-pulse sit with speed, before Scan angle */
   const sourceFirst = fields.sourceFirst;
   // lasers with two sources (xTool F2 Ultra: MOPA + diode) pick one per layer; the diode has no frequency
-  const blueIr = has("laserSource") && machine?.controller === "bsl";
+  const sources = useMemo(() => laserSources(machine), [machine]);
   // plasma and blade cutters only cut lines: no laser settings, no air, Cut and Tool only
   const plasma = isCutter(machine);
   const blade = isBlade(machine);
-  const twoSources = has("laserSource") && !blueIr;
   // the layer or sub-layer being edited (a sub-layer as a layer, keyed "<layer>~<sub>": src/lib/subLayers.ts)
   const layer = findLayer(layers, active) ?? layers[0];
   const isSub = !!layer && isSubKey(layer.id);
@@ -446,23 +445,8 @@ export function LayersPanel() {
             </div>
           </div>
           {/* lasers with two sources: which one comes first, above Mode (the user, 2026-12-22) */}
-          {blueIr && layer.mode !== "tool" && (
-            <Select<"blue" | "ir">
-              label={t("Laser source")}
-              value={layer.laserSource === "ir" ? "ir" : "blue"}
-              options={[["blue", t("Blue")], ["ir", t("Infrared")]]}
-              onChange={(v) => up({ laserSource: v })}
-              hint={t("Which of the laser's two sources burns this layer")}
-            />
-          )}
-          {twoSources && layer.mode !== "tool" && (
-            <Select<"mopa" | "diode">
-              label={t("Laser source")}
-              value={layer.laserSource === "diode" ? "diode" : "mopa"}
-              options={[["mopa", t("MOPA (fiber)")], ["diode", t("Diode (blue)")]]}
-              onChange={(v) => up({ laserSource: v })}
-              hint={t("Which of the laser's two sources burns this layer")}
-            />
+          {sources && layer.mode !== "tool" && (
+            <Select<string> label={sources.label} value={sources.of(layer.laserSource)} options={sources.options} onChange={(laserSource) => up({ laserSource })} hint={sources.hint} />
           )}
           {/* Passes beside Mode, to keep the panel short (the user, 2026-12-09); tool layers have no passes */}
           <div className={layer.mode !== "tool" && !plasma ? "grid2" : undefined}>
@@ -502,9 +486,31 @@ export function LayersPanel() {
           <div className="grid2">
             <Num label={t("Speed")} unit="mm/s" pick="layer.speed" value={layer.speed} min={Math.max(0.1, rng("speed").min ?? 0)} max={rng("speed").max} step={rng("speed").step ?? 1} onChange={(speed) => up({ speed })} />
             {has("power") && <Num label={t("Power")} unit="%" value={layer.powerMax} min={rng("power").min ?? 0} max={rng("power").max ?? 100} step={rng("power").step ?? 1} onChange={(powerMax) => up({ powerMax })} />}
+            {/* on the right, under Power */}
+            {has("cornerPower") && has("power") && (layer.mode === "line" || (layer.mode === "fill" && layer.offsetFill)) && (
+              <div className="grid-right">
+                <Num label={t("Min power")} unit="%" value={Math.min(layer.cornerPower ?? layer.powerMax, layer.powerMax)} min={0} max={layer.powerMax} step={rng("power").step ?? 1}
+                  onChange={(v) => up({ cornerPower: v < layer.powerMax ? v : undefined })}
+                  hint={t("Power in corners, where the head slows down; it rises to Power at full speed. The same as Power until you change it. Too low, and corners don't cut through")} />
+              </div>
+            )}
+            {/* both tubes at once: the second's own powers, on a line of their own */}
+            {sources?.of(layer.laserSource) === "both" && has("power") && (() => {
+              const p2 = layer.power2 ?? layer.powerMax, step = rng("power").step ?? 1;
+              const corners = has("cornerPower") && (layer.mode === "line" || (layer.mode === "fill" && layer.offsetFill));
+              return (
+                <div className="grid2 grid-row">
+                  <Num label={t("Laser 2 power")} unit="%" value={p2} min={rng("power").min ?? 0} max={rng("power").max ?? 100} step={step} onChange={(power2) => up({ power2 })} hint={t("The second tube's power; Power is the first's")} />
+                  {corners && (
+                    <Num label={t("Laser 2 min power")} unit="%" value={Math.min(layer.cornerPower2 ?? p2, p2)} min={0} max={p2} step={step}
+                      onChange={(v) => up({ cornerPower2: v < p2 ? v : undefined })} hint={t("The second tube's power in corners")} />
+                  )}
+                </div>
+              );
+            })()}
             {/* galvos and xTool lasers: the frequency and pulse width come right after speed and power, above DPI
                 (the user, 2026-12-10: they matter most) */}
-            {has("frequency") && !(twoSources && layer.laserSource === "diode") && (
+            {has("frequency") && sources?.of(layer.laserSource) !== "diode" && (
               <>
                 {frequencyField()}
                 {/* the xTool F2 Ultra UV takes a frequency only (no pulse width in xTool Studio's jobs) */}
@@ -801,7 +807,7 @@ export function LayersPanel() {
 }
 
 const LABELS: Record<string, string> = {
-  mode: t("type"), speed: t("speed"), powerMax: t("power"), powerMin: t("min power"), passes: t("passes"), interval: t("interval"), scanAngle: t("angle"),
+  mode: t("type"), speed: t("speed"), powerMax: t("power"), powerMin: t("min power"), cornerPower: t("min power"), power2: t("laser 2 power"), cornerPower2: t("laser 2 min power"), laserSource: t("laser source"), passes: t("passes"), interval: t("interval"), scanAngle: t("angle"),
   dither: t("image mode"), bidir: t("bi-directional"), overscan: t("overscan"), airAssist: t("air"), frequencyKhz: t("frequency"), pulseNs: t("pulse"),
   wobble: t("wobble"), wobbleSize: t("wobble size"), wobbleStep: t("wobble step"),
   tabs: t("tabs"), tabCount: t("tab count"), tabSize: t("tab width"), tabsSkipInner: t("skip inner tabs"), crosshatch: t("crosshatch"),

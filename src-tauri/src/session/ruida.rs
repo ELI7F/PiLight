@@ -36,6 +36,11 @@ const FRAME_SPEED: f64 = 100.0;
 const FRAME_NEAR: i64 = 100;
 /// A frame's move is over, wherever it ended, once the head hasn't moved for this long.
 const FRAME_REST: Duration = Duration::from_millis(1500);
+/// One press of the Z buttons goes no further than this, mm.
+const Z_JOG_MM: f64 = 10.0;
+/// Focusing is done when nothing has moved this long, and never sooner than the other after it was asked for.
+const FOCUS_REST: Duration = Duration::from_secs(2);
+const FOCUS_LEAST: Duration = Duration::from_secs(3);
 /// A Stop the laser didn't answer is followed up for this long: a controller can be silent for a few seconds while it
 /// stops and takes the head back (a KT332N or alike over USB, PiLight#214).
 const FOLLOW_STOP: Duration = Duration::from_secs(15);
@@ -457,6 +462,13 @@ struct Frame {
     at: ((i64, i64), Instant),
 }
 
+/// The controller's own auto focus moves the bed (or head) until its switch says stop.
+struct Focusing {
+    since: Instant,
+    /// Z as last read, µm, and since when it's been there
+    z: (i64, Instant),
+}
+
 pub(super) struct RuidaSession {
     link: Link_,
     job: Job,
@@ -472,6 +484,8 @@ pub(super) struct RuidaSession {
     asked: Instant,
     /// homing: the controller may not answer until it's done
     homing: Option<Instant>,
+    /// auto focus is under way
+    focus: Option<Focusing>,
     /// a Stop wasn't answered (since when), and how many times running the laser has said it's idle after it
     unheard: Option<(Instant, u8)>,
 }
@@ -484,7 +498,7 @@ fn run_ruida<R: Runtime>(app: AppHandle<R>, rx: Receiver<Cmd>, link: Link_, abou
         h.console("error", format!("The laser says its work area is {w:.0} × {d:.0} mm, but PiLight has {:.0} × {:.0} mm. Change it in Device Settings ▸ Machine & Work Area, or jobs will land in the wrong place.", m.bed_w, m.bed_h));
     }
     let now = Instant::now();
-    let mut s = RuidaSession { link, job: Job::None, frame: None, paused: false, busy: false, moving: false, pos: None, m: Box::new(m), heard: now, asked: now - Duration::from_secs(1), homing: None, unheard: None };
+    let mut s = RuidaSession { link, job: Job::None, frame: None, paused: false, busy: false, moving: false, pos: None, m: Box::new(m), heard: now, asked: now - Duration::from_secs(1), homing: None, focus: None, unheard: None };
     super::run(&app, &rx, &mut s);
 }
 
@@ -514,6 +528,8 @@ impl RuidaSession {
     fn not_ready(&self) -> Option<String> {
         if self.homing.is_some() {
             Some("The laser is homing. Wait until it's done.".into())
+        } else if self.focus.is_some() {
+            Some("The laser is focusing. Wait until it's done, or press Stop.".into())
         } else if self.frame.is_some() {
             Some("The laser is framing. Wait until it's done, or press Stop.".into())
         } else if self.busy || self.paused {
@@ -529,6 +545,7 @@ impl RuidaSession {
         let state = match () {
             _ if self.paused => "Hold",
             _ if self.homing.is_some() => "Home",
+            _ if self.focus.is_some() => "Run",
             _ if self.busy || self.frame.is_some() => "Run",
             _ if self.moving => "Jog",
             _ => "Idle",
@@ -701,13 +718,19 @@ impl<R: Runtime> Session<R> for RuidaSession {
         }
         let Some(pos) = self.pos else { return h.console("error", "The laser hasn't said where its head is yet.".into()) };
         let word = |k: char| j.split_whitespace().find_map(|w| w.strip_prefix(k).and_then(|v| v.parse::<f64>().ok())).filter(|v| v.is_finite());
-        if !j.split_whitespace().any(|w| w == "G91") || word('A').is_some() || word('Z').is_some() {
-            return h.console("error", "PiLight can only move a Ruida's head in X and Y.".into());
+        if !j.split_whitespace().any(|w| w == "G91") || word('A').is_some() {
+            return h.console("error", "PiLight can only move a Ruida's head in X, Y and Z.".into());
         }
         let speed = (word('F').unwrap_or(3000.0) / 60.0).clamp(1.0, 500.0);
         let mut c = vec![0xC9, 0x02];
         c.extend(num5((speed * 1000.0) as i64));
         let mut any = false;
+        // the Move pane's Z buttons: the same move on the third axis (named in the public lists)
+        if let Some(d) = word('Z').map(|d| (d.clamp(-Z_JOG_MM, Z_JOG_MM) * 1000.0).round() as i64).filter(|d| *d != 0) {
+            c.extend([0xD9, 0x02, 0x02]);
+            c.extend(num5(d));
+            any = true;
+        }
         for (axis, d, at, len) in [(0x00, word('X'), pos.0, self.m.bed_w), (0x01, word('Y'), pos.1, self.m.bed_h)] {
             // no further than the edge of the work area (a head already past it may come back)
             let Some(d) = d.map(|d| (d * 1000.0).round() as i64) else { continue };
@@ -842,6 +865,7 @@ impl<R: Runtime> Session<R> for RuidaSession {
                     h.console("info", "Homed.".into());
                 }
                 self.follow_stop(h);
+                self.follow_focus(h);
                 self.follow_job(h);
                 self.follow_frame(h);
                 self.status(h);
@@ -851,7 +875,7 @@ impl<R: Runtime> Session<R> for RuidaSession {
                 return self.lost(h);
             }
             Err(_) => {
-                let patience = if self.homing.is_some() { 90 } else { 10 };
+                let patience = if self.homing.is_some() || self.focus.is_some() { 90 } else { 10 };
                 if self.heard.elapsed() > Duration::from_secs(patience) {
                     h.console("error", format!("The laser hasn't answered for {patience} s. Is it still on the network?"));
                     return self.lost(h);
@@ -861,7 +885,27 @@ impl<R: Runtime> Session<R> for RuidaSession {
         Next::Go
     }
 
+    /// Focus: the controller does it all (its bed goes up to the switch at the nozzle, then to its own focus height).
+    fn measure(&mut self, h: &Host<R>, _x: f64, _y: f64, _bed_w: f64, _bed_h: f64, how: MeasureHow) {
+        let why = if !matches!(how, MeasureHow::Own) { Some("This laser finds its focus itself: press Focus.".into()) } else { self.not_ready() };
+        if let Some(why) = why {
+            h.console("error", why);
+            return super::emit(h.app, "xtool-height", HeightMsg { height: None, ok: false });
+        }
+        if !self.order(h, &ruida::FOCUS, "Focus") {
+            return super::emit(h.app, "xtool-height", HeightMsg { height: None, ok: false });
+        }
+        h.console("info", "Focusing… Press Stop if the bed or head comes too close.".into());
+        let now = Instant::now();
+        self.focus = Some(Focusing { since: now, z: (i64::MIN, now) });
+        self.status(h);
+    }
+
     fn close(&mut self, h: &Host<R>) {
+        // a focus under way would go on with nobody to stop it
+        if self.focus.take().is_some() {
+            self.halt(h);
+        }
         // a frame is moved corner by corner from here: don't leave the head on its way
         if self.frame.take().is_some() {
             self.halt(h);
@@ -870,10 +914,34 @@ impl<R: Runtime> Session<R> for RuidaSession {
 }
 
 impl RuidaSession {
+    /// Focusing is over once nothing moves: not the head, and not Z, which the "moving" bit may not cover.
+    fn follow_focus<R: Runtime>(&mut self, h: &Host<R>) {
+        if self.focus.is_none() {
+            return;
+        }
+        let z = self.link.get(ruida::MEM_Z).ok();
+        let Some(f) = &mut self.focus else { return };
+        if self.moving || z.is_some_and(|z| z != f.z.0) {
+            f.z = (z.unwrap_or(f.z.0), Instant::now());
+        }
+        if f.since.elapsed() > FOCUS_LEAST && f.z.1.elapsed() > FOCUS_REST {
+            h.console("info", "The laser is at rest: focusing is done.".into());
+            self.focused(h, true);
+        }
+    }
+
+    /// Focusing ended: the page can let go of its Focus button.
+    fn focused<R: Runtime>(&mut self, h: &Host<R>, ok: bool) {
+        if self.focus.take().is_some() {
+            super::emit(h.app, "xtool-height", HeightMsg { height: None, ok });
+        }
+    }
+
     /// The laser took Stop.
     fn stopped<R: Runtime>(&mut self, h: &Host<R>) {
         self.unheard = None;
         (self.paused, self.busy, self.homing) = (false, false, None);
+        self.focused(h, false);
         match std::mem::replace(&mut self.job, Job::None) {
             Job::Running { since, est_s, .. } => progress(h, false, est_s, since.elapsed().as_secs_f64(), false),
             Job::Sent { est_s, .. } => progress(h, false, est_s, 0.0, false),

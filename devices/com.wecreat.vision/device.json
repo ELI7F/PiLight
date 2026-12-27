@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.wecreat.vision",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "manufacturer": "WeCreat",
   "model": "Vision",
   "author": "PiLight",
@@ -46,6 +46,7 @@
   "macros": [
     {
       "id": "wecreat-focus",
+      "focus": true,
       "name": "AutoFocus",
       "gcode": "M130X250Y160"
     },

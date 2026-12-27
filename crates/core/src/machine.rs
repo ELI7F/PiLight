@@ -447,6 +447,8 @@ pub struct Rotary {
     /// galvo lasers: the height of each strip burned flat across the field's middle before the object turns, mm
     /// along the surface (narrower strips follow the curve more closely)
     pub strip_width: f64,
+    /// galvo lasers: how much neighboring strips overlap, mm, to hide thin gaps where they meet (0 = none)
+    pub strip_overlap: f64,
     /// galvo lasers: the object lies front to back in the field (its surface runs along the design's X), not left
     /// to right (along the design's Y)
     pub front_to_back: bool,
@@ -465,6 +467,7 @@ impl Default for Rotary {
             y_steps_per_mm: 80.0,
             reverse: false,
             strip_width: 5.0,
+            strip_overlap: 0.0,
             front_to_back: false,
         }
     }

@@ -1,4 +1,4 @@
-import { t } from "../lib/i18n";
+import { bidi, t } from "../lib/i18n";
 import { useMemo, useState } from "react";
 import { DEFAULT_BOX, fingerCount, layoutPanels, makeBox, oddFingerCount, type BoxParams } from "../lib/boxMaker";
 import { DEFAULT_HEX, makeHexBox, type HexParams } from "../lib/hexBox";
@@ -153,9 +153,9 @@ export function BoxMaker() {
                   <Num label={t("Lid hole Ø")} unit="mm" pick="box.hole" value={p.lidHole} min={0} max={300} step={1} disabled={!p.closedTop && !p.slidingLid} onChange={(lidHole) => up({ lidHole })} hint={t("Central hole in the lid for a screw or handle, mm (0 = none)")} />
                 </div>
                 <div className="box-facts">
-                  <div><em>{t("Outside")}</em>{fmtDimsU([box.outer.w, box.outer.d, box.outer.h], units)}</div>
-                  <div><em>{t("Inside")}</em>{fmtDimsU([box.outer.w - 2 * p.thickness, box.outer.d - 2 * p.thickness, box.outer.h - p.thickness - (p.slidingLid ? Math.max(p.thickness, 4) + p.thickness + 0.4 : p.closedTop ? p.thickness : 0)], units)}{p.slidingLid ? (" " + t("under the lid")) : ""}</div>
-                  <div><em>{t("Parts")}</em>{box.panels.length}{" "}{t("panels · sheet")}{" "}{fmtSizeU(extentW, extentH, units)}</div>
+                  <div><em>{t("Outside")}</em>{bidi(fmtDimsU([box.outer.w, box.outer.d, box.outer.h], units))}</div>
+                  <div><em>{t("Inside")}</em>{bidi(fmtDimsU([box.outer.w - 2 * p.thickness, box.outer.d - 2 * p.thickness, box.outer.h - p.thickness - (p.slidingLid ? Math.max(p.thickness, 4) + p.thickness + 0.4 : p.closedTop ? p.thickness : 0)], units))}{p.slidingLid ? (" " + t("under the lid")) : ""}</div>
+                  <div><em>{t("Parts")}</em>{box.panels.length}{" "}{t("panels · sheet")}{" "}{bidi(fmtSizeU(extentW, extentH, units))}</div>
                 </div>
               </>
             ) : (
@@ -206,14 +206,14 @@ export function BoxMaker() {
                   <Num label={t("Lid hole Ø")} unit="mm" pick="box.hole" value={hp.lidHole} min={0} max={300} step={1} disabled={!hp.closedTop} onChange={(lidHole) => uhp({ lidHole })} hint={t("Central hole in the lid for a screw or handle, mm (0 = none)")} />
                 </div>
                 <div className="box-facts">
-                  <div><em>{t("Outside")}</em>{fmtDimsU([hex.outer.across, hex.outer.height], units)}</div>
-                  <div><em>{t("Inside")}</em>{fmtDimsU([hex.inner.across, hex.inner.height], units)}</div>
-                  <div><em>{t("Parts")}</em>{panels.length}{" "}{t("panels · sheet")}{" "}{fmtSizeU(extentW, extentH, units)}</div>
+                  <div><em>{t("Outside")}</em>{bidi(fmtDimsU([hex.outer.across, hex.outer.height], units))}</div>
+                  <div><em>{t("Inside")}</em>{bidi(fmtDimsU([hex.inner.across, hex.inner.height], units))}</div>
+                  <div><em>{t("Parts")}</em>{panels.length}{" "}{t("panels · sheet")}{" "}{bidi(fmtSizeU(extentW, extentH, units))}</div>
                 </div>
               </>
             )}
             {warnings.map((w) => <div key={w} className="warning">⚠ {w}</div>)}
-            {!fits && <div className="warning">{t("⚠ The parts don't fit this machine's")}{" "}{fmtSizeU(bedW, bedH, units)}{" "}{t("work area in one go.")}</div>}
+            {!fits && <div className="warning">{t("⚠ The parts don't fit this machine's")}{" "}{bidi(fmtSizeU(bedW, bedH, units))}{" "}{t("work area in one go.")}</div>}
           </div>
           <div className="box-preview">
             <svg width={PW} height={PH} viewBox={`0 0 ${PW} ${PH}`}>

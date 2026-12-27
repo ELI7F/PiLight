@@ -547,6 +547,34 @@ mod tests {
         }
     }
 
+    /// The galvo lens test plays on the Virtual Laser: every line taken, and burned where the card is
+    #[test]
+    fn the_lens_test_can_be_simulated() {
+        let mut galvos: Vec<_> = machine::presets().into_iter().filter(|m| m.motion == machine::Motion::Galvo).collect();
+        galvos.push(Machine { bed_w: 300.0, bed_h: 300.0, ..galvos[0].clone() });
+        for m in galvos {
+            let layout = galvo_cal::Layout::on_sheet(m.bed_w, m.bed_h, &galvo_cal::Sheet::for_paper("letter"));
+            let mut doc = Doc::default();
+            doc.layers.push(Layer { id: "a".into(), power_min: 20.0, power_max: 20.0, speed: 500.0, ..Default::default() });
+            doc.items.push(Item::Vector(VectorItem { id: "1".into(), layer_id: "a".into(), name: "card".into(), paths: layout.paths() }));
+            let (gcode, _) = simulated_gcode(&doc, &m, &ImageStore::new()).unwrap();
+            let mut emu = grbl_sim::Emulator::new(m.bed_w, m.bed_h, m.max_rate);
+            emu.take_output();
+            for line in gcode.lines() {
+                emu.feed(format!("{line}\n").as_bytes());
+                let o = emu.take_output();
+                assert!(!o.contains("error") && !o.contains("ALARM"), "{}: {line} -> {o}", m.id);
+                while emu.is_busy() { emu.tick(0.5); }
+            }
+            let burns: Vec<_> = emu.take_burns().into_iter().filter(|b| b.power > 0.0).map(|b| m.to_design(b.x1 as f64, b.y1 as f64)).collect();
+            let wide = |p: &mut dyn Iterator<Item = f64>| p.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+            let (x0, x1) = wide(&mut burns.iter().map(|p| p.0));
+            let paths = layout.paths();
+            let (cx0, cx1) = wide(&mut paths.iter().flat_map(|p| p.pts.iter().map(|q| q.x)));
+            assert!((x0 - cx0).abs() < 0.2 && (x1 - cx1).abs() < 0.2, "{}: {x0}..{x1}, not {cx0}..{cx1}", m.id);
+        }
+    }
+
     /// Any laser can be simulated: every built-in laser's job, whatever its driver sends (the X1 takes a file), runs on
     /// the simulated controller without a refused line, and burns where the design is, at its power
     #[test]

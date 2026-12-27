@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { t } from "./i18n";
 
-export type ToolbarId = "file" | "edit" | "view" | "arrange" | "shape" | "modes" | "settings" | "props" | "plugins";
+export type ToolbarId = "file" | "edit" | "view" | "arrange" | "shape" | "modes" | "settings" | "props" | "plugins" | "ask";
 export const TOOLBARS: Record<ToolbarId, string> = {
   file: t("File"),
   edit: t("Edit"),
@@ -15,6 +15,8 @@ export const TOOLBARS: Record<ToolbarId, string> = {
   props: t("Position & Size"),
   /** only plugins' buttons: not there while no plugin has one */
   plugins: t("Plugins"),
+  /** the prompt line: only once an AI service is connected (ask.ts) */
+  ask: t("Ask PiLight"),
 };
 export const TOOLBAR_IDS = Object.keys(TOOLBARS) as ToolbarId[];
 /** not added by themselves to a saved layout that never had them (right-click the toolbar area to show
@@ -27,7 +29,7 @@ export type ToolbarLayout = { rows: ToolbarId[][]; known?: ToolbarId[] };
  * (Zoom hidden; right-click the toolbar area to show it). Text settings are on the badge by a selected text. */
 export const DEFAULT_TOOLBARS: ToolbarLayout = {
   rows: [
-    ["file", "edit", "settings", "modes", "shape"],
+    ["file", "edit", "settings", "modes", "shape", "ask"],
     ["props", "arrange", "plugins"],
   ],
 };

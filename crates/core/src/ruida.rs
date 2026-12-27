@@ -37,9 +37,12 @@ pub const KEYS: [(u16, u8); 33] = [
 pub const MEM_STATUS: u16 = 0x0400;
 pub const MEM_X: u16 = 0x0421;
 pub const MEM_Y: u16 = 0x0431;
+pub const MEM_Z: u16 = 0x0441;
 pub const MEM_BED_X: u16 = 0x0026;
 pub const MEM_BED_Y: u16 = 0x0036;
 pub const MEM_CARD: u16 = 0x057E;
+/// Auto focus: the controller moves Z to its focus switch, then to the focus height set in it (named in the public lists).
+pub const FOCUS: [u8; 2] = [0xD8, 0x2E];
 /// Bits of `MEM_STATUS`.
 pub const STATUS_MOVING: i64 = 0x0100_0000;
 pub const STATUS_JOB: i64 = 0x1;

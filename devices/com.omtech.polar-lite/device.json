@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.omtech.polar-lite",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "OMTech",
   "model": "Polar Lite",
   "author": "PiLight",
@@ -10,7 +10,8 @@
     "kind": "co2",
     "motion": "gantry",
     "watts": [55],
-    "workArea": { "x": 510, "y": 300, "origin": "rearRight" }
+    "workArea": { "x": 510, "y": 300, "origin": "rearRight" },
+    "features": { "autoFocus": true }
   },
   "driver": {
     "id": "ruida",

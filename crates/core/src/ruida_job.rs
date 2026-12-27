@@ -76,6 +76,13 @@ pub(crate) struct Part {
     /// µm/s
     pub speed: i64,
     pub power: f64,
+    /// the power where the head slows down (at most `power`), on a Ruida
+    pub corner: f64,
+    /// the second tube's
+    pub power2: f64,
+    pub corner2: f64,
+    /// which tubes burn, one bit each (`tubes_of`)
+    pub tubes: u8,
     pub air: bool,
     /// rows run both ways
     pub two_way: bool,
@@ -96,6 +103,26 @@ pub fn scans(l: &Layer) -> bool {
         && !(l.mode == LayerMode::Fill && l.offset_fill)
         && (l.scan_angle.rem_euclid(90.0) < 1e-6 || 90.0 - l.scan_angle.rem_euclid(90.0) < 1e-6)
         && (l.angle_step.rem_euclid(90.0)).abs() < 1e-6
+}
+
+/// The part of its power a layer keeps in corners, 0..1. Only for shapes the head follows: rows run at one speed.
+fn corner_share(l: &Layer, corner: Option<f64>, power: f64) -> f64 {
+    let follows = l.mode == LayerMode::Line || (l.mode == LayerMode::Fill && l.offset_fill);
+    match corner {
+        Some(c) if follows && power > 0.0 && c.is_finite() => (c / power).clamp(0.0, 1.0),
+        _ => 1.0,
+    }
+}
+
+/// Which tubes burn a layer: 1 the first, 2 the second, 3 both, as in files saved by the makers' programs for a laser
+/// with two (2026-12-26). A laser that isn't set up as one with two gets every tube's bit, as before: jobs have run that way.
+fn tubes_of(m: &Machine, l: &Layer) -> u8 {
+    match (m.option("tubes"), l.laser_source.as_str()) {
+        ("2", "2") => 2,
+        ("2", "both") => 3,
+        ("2", _) => 1,
+        _ => 0x0F,
+    }
 }
 
 fn burns(mv: &Mv) -> bool {
@@ -151,6 +178,15 @@ pub(crate) fn parts(job: &Job, m: &Machine, laser: &str) -> Result<Vec<Part>, St
             return Err(format!("Layer '{}' is a grayscale picture, which changes the power as it goes. PiLight can't do that on a {laser} yet: pick a dither instead.", sec.layer.name));
         }
         let air = sec.layer.air_assist;
+        let l = &sec.layer;
+        let corner = corner_share(l, l.corner_power, l.power_max);
+        // the second tube has powers of its own only beside the first: alone, it gets the layer's
+        let tubes = tubes_of(m, l);
+        let (share2, corner2) = match l.power2 {
+            _ if tubes != 3 => (1.0, corner),
+            Some(p) if p.is_finite() && l.power_max > 0.0 => (p.max(0.0) / l.power_max, corner_share(l, l.corner_power2, p)),
+            _ => (1.0, corner_share(l, l.corner_power2, l.power_max)),
+        };
         let color = color_bgr(&sec.layer.color);
         let works = work_of(sec, pos);
         let moves = &*sec.moves.list();
@@ -176,7 +212,8 @@ pub(crate) fn parts(job: &Job, m: &Machine, laser: &str) -> Result<Vec<Part>, St
                 }
                 if !cur.as_ref().is_some_and(|c| c.speed == speed && (c.power - mv.power).abs() < 1e-6) {
                     out.extend(cur.take());
-                    cur = Some(Part { work, speed, power: mv.power, air, two_way: sec.layer.bidir, color, moves: Vec::new() });
+                    let power2 = (mv.power * share2).min(1.0);
+                    cur = Some(Part { work, speed, power: mv.power, corner: mv.power * corner, power2, corner2: power2 * corner2, tubes, air, two_way: sec.layer.bidir, color, moves: Vec::new() });
                     if out.len() >= MAX_PARTS {
                         return Err(format!("This job changes power or speed more than {MAX_PARTS} times, too many for a {laser} job. Use fewer layers with their own settings."));
                     }
@@ -299,8 +336,9 @@ pub fn commands(job: &Job, m: &Machine) -> Result<Vec<u8>, String> {
     for (i, (p, b)) in parts.iter().zip(&boxes).enumerate() {
         let i = i as u8;
         o.c(&[0xC9, 0x04, i]).c(&num5(p.speed));
-        for code in [0x31, 0x32, 0x41, 0x42] {
-            o.c(&[0xC6, code, i]).c(&power2(p.power));
+        // smallest and largest power, of the first tube and the second
+        for (code, power) in [(0x31, p.corner), (0x32, p.power), (0x41, p.corner2), (0x42, p.power2)] {
+            o.c(&[0xC6, code, i]).c(&power2(power));
         }
         o.c(&[0xCA, 0x06, i]).c(&num5(p.color as i64));
         o.c(&[0xCA, 0x41, i, 0]);
@@ -331,10 +369,10 @@ pub fn commands(job: &Job, m: &Machine) -> Result<Vec<u8>, String> {
         o.c(&[0xC9, 0x02]).c(&num5(p.speed));
         // laser on / off delays
         o.c(&[0xC6, 0x12]).c(&num5(0)).c(&[0xC6, 0x13]).c(&num5(0));
-        for code in [0x01, 0x02, 0x21, 0x22] {
-            o.c(&[0xC6, code]).c(&power2(p.power));
+        for (code, power) in [(0x01, p.corner), (0x02, p.power), (0x21, p.corner2), (0x22, p.power2)] {
+            o.c(&[0xC6, code]).c(&power2(power));
         }
-        o.c(&[0xCA, 0x03, 0x0F]).c(&[0xCA, 0x10, 0]);
+        o.c(&[0xCA, 0x03, p.tubes]).c(&[0xCA, 0x10, 0]);
         // each part starts from an absolute position
         let mut from = None;
         for &(x, y, on) in &p.moves {
@@ -384,6 +422,13 @@ pub struct ReadPart {
     pub speed: f64,
     /// 0..1
     pub power: f64,
+    /// 0..1, where the head slows down
+    pub corner: f64,
+    /// the second tube's
+    pub power2: f64,
+    pub corner2: f64,
+    /// which tubes burn, one bit each
+    pub tubes: u8,
     /// machine mm, laser on
     pub moves: Vec<(f64, f64, bool)>,
 }
@@ -412,7 +457,7 @@ pub fn read(data: &[u8]) -> Result<Read, String> {
             }
             (0xCA, Some(2)) => {
                 need(3)?;
-                r.parts.push(ReadPart { mode, air: false, speed: 0.0, power: 0.0, moves: Vec::new() });
+                r.parts.push(ReadPart { mode, air: false, speed: 0.0, power: 0.0, corner: 0.0, power2: 0.0, corner2: 0.0, tubes: 0, moves: Vec::new() });
             }
             (0xC9, Some(2)) => {
                 need(7)?;
@@ -420,10 +465,22 @@ pub fn read(data: &[u8]) -> Result<Read, String> {
                     p.speed = mm(read5(&c[2..]));
                 }
             }
-            (0xC6, Some(2)) => {
+            (0xCA, Some(3)) => {
+                need(3)?;
+                if let Some(p) = r.parts.last_mut() {
+                    p.tubes = c[2];
+                }
+            }
+            (0xC6, Some(k @ (0x01 | 0x02 | 0x21 | 0x22))) => {
                 need(4)?;
                 if let Some(p) = r.parts.last_mut() {
-                    p.power = (((c[2] as u32) << 7) | c[3] as u32) as f64 / 16383.0;
+                    let v = (((c[2] as u32) << 7) | c[3] as u32) as f64 / 16383.0;
+                    match k {
+                        0x01 => p.corner = v,
+                        0x02 => p.power = v,
+                        0x21 => p.corner2 = v,
+                        _ => p.power2 = v,
+                    }
                 }
             }
             (b @ (0x88..=0x8B | 0xA8..=0xAB), _) => {
@@ -532,6 +589,55 @@ mod tests {
         assert_eq!(r.parts.len(), 2);
         assert!(r.parts.iter().all(|p| !p.moves[0].2), "a part starts with the laser off");
         assert_eq!(r.parts[1].moves, vec![(880.0, 10.0, false), (870.0, 10.0, true), (860.0, 10.0, false), (850.0, 10.0, true)]);
+    }
+
+    #[test]
+    fn corners_get_their_own_power() {
+        let m = laser();
+        let powers = |l: Layer, moves: Vec<Mv>| -> Vec<(i64, i64)> {
+            let c = commands(&job(vec![(l, moves)]), &m).unwrap();
+            // the list at the top, and each part, for both tubes
+            let all = |k, from: usize| split(&c).into_iter().filter(|c| c.starts_with(&[0xC6, k])).map(|c| c[from..].to_vec()).collect::<Vec<_>>();
+            for (list, first, own) in [(0x31, 0x31, 0x01), (0x32, 0x32, 0x02), (0x41, 0x31, 0x21), (0x42, 0x32, 0x22)] {
+                assert_eq!(all(list, 3), all(own, 2));
+                assert_eq!(all(list, 3), all(first, 3));
+            }
+            let pc = |v: f64| (v * 1000.0).round() as i64;
+            read(&c).unwrap().parts.iter().map(|p| (pc(p.corner), pc(p.power))).collect()
+        };
+        let l = |corner_power| Layer { power_max: 60.0, corner_power, ..line() };
+        let cut = || vec![rapid(10.0, 10.0), mv(20.0, 10.0, 0.6, 20.0), mv(20.0, 20.0, 0.3, 20.0)];
+        assert_eq!(powers(l(None), cut()), [(600, 600), (300, 300)], "not set: the same power everywhere");
+        assert_eq!(powers(l(Some(15.0)), cut()), [(150, 600), (75, 300)], "a weaker stretch keeps the proportion");
+        assert_eq!(powers(l(Some(90.0)), cut()), [(600, 600), (300, 300)], "never above the power");
+        // rows run at one speed
+        let rows = vec![rapid(10.0, 10.0), mv(60.0, 10.0, 0.6, 300.0)];
+        assert_eq!(powers(Layer { mode: LayerMode::Fill, scan_angle: 0.0, ..l(Some(15.0)) }, rows), [(600, 600)]);
+    }
+
+    #[test]
+    fn two_tubes_burn_as_each_layer_says() {
+        let one = laser();
+        let two = Machine { options: [("tubes".to_string(), "2".to_string())].into(), ..one.clone() };
+        let cut = || vec![rapid(10.0, 10.0), mv(20.0, 10.0, 0.2, 20.0)];
+        let got = |m: &Machine, l: Layer| {
+            let r = read(&commands(&job(vec![(l, cut())]), m).unwrap()).unwrap();
+            let p = &r.parts[0];
+            let pc = |v: f64| (v * 1000.0).round() as i64;
+            (p.tubes, [p.corner, p.power, p.corner2, p.power2].map(pc))
+        };
+        let l = |source: &str| Layer { power_max: 20.0, corner_power: Some(10.0), power2: Some(30.0), corner_power2: Some(15.0), laser_source: source.into(), ..line() };
+        // the powers of a file saved for a laser with two tubes: 10-20 % on the first, 15-30 % on the second
+        assert_eq!(got(&two, l("both")), (3, [100, 200, 150, 300]));
+        // one alone has the layer's power in both places, as in that file
+        assert_eq!(got(&two, l("")), (1, [100, 200, 100, 200]));
+        assert_eq!(got(&two, l("2")), (2, [100, 200, 100, 200]));
+        assert_eq!(got(&two, l("mopa")).0, 1, "another laser's source is the first tube");
+        let same = Layer { power2: None, corner_power2: None, ..l("both") };
+        assert_eq!(got(&two, same), (3, [100, 200, 200, 200]), "not set: the first's power, steady");
+        assert_eq!(got(&two, Layer { power2: Some(250.0), ..l("both") }).1[3], 1000, "never above full power");
+        // a laser with one keeps what it has always been sent
+        assert_eq!(got(&one, l("both")), (0x0F, [100, 200, 100, 200]));
     }
 
     #[test]

@@ -37,6 +37,34 @@ export const circumference = (m: Machine) => Math.PI * m.rotary.objectDiameter;
  */
 export const angleFor = (m: Machine, s: number) => -s / (m.rotary.objectDiameter / 2);
 
+/** Test rotation on the Virtual Laser (the user, 2026-12-27). Its G-code laser can't play it: a galvo's rotary turns by
+ *  motor steps, and a gantry's whole turn is often further than the bed, which it refuses. So its window shows the turn. */
+export interface SimTurn {
+  /** when it began (Date.now, the same in both windows) */
+  from: number;
+  /** how far the object's surface goes before it comes back, mm (as `s` above) */
+  surface: number;
+  /** each way, s */
+  seconds: number;
+}
+
+/** The turn Test rotation makes: the object once round; on a galvo, the chuck or the roller once round. A roller turns
+ *  the way a job does, a chuck starts the other way (galvo_rotary.rs). */
+export function testTurn(m: Machine, from: number): SimTurn {
+  const r = m.rotary;
+  if (m.motion !== "galvo") return { from, surface: circumference(m), seconds: 3 };
+  return { from, surface: r.kind === "roller" ? Math.PI * r.rollerDiameter : -circumference(m), seconds: 2.5 };
+}
+
+/** How far round the surface is at `now`: out and back, easing in and out; 0 before and after. */
+export function turnAt(turn: SimTurn | null | undefined, now: number): number {
+  if (!turn) return 0;
+  const t = (now - turn.from) / 1000 / turn.seconds;
+  if (!(t > 0 && t < 2)) return 0;
+  const way = t < 1 ? t : 2 - t;
+  return turn.surface * way * way * (3 - 2 * way);
+}
+
 /**
  * Where surface position s lands on the cylinder's texture, as a fraction
  * 0..1 around it. three.js' CylinderGeometry (axis laid along X) puts u = 0.75

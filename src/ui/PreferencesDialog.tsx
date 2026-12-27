@@ -5,6 +5,7 @@ import { DEFAULT_PREFS, getPrefs, setPrefs, type Prefs } from "../lib/prefs";
 import { setUnits } from "../lib/actions";
 import { speedUnitFor, type SpeedUnit, type Units } from "../lib/units";
 import { Num, Segmented, Toggle, PopSelect } from "./fields";
+import { AskPrefs } from "./AskPrefs";
 import { FontPicker } from "./FontPicker";
 import { invoke } from "@tauri-apps/api/core";
 import { allThemes, applyTheme, loadCustomThemes, prefTheme, resolveTheme, themeFileJson, themePair, themeProblems, useThemeSeq, type Theme } from "../lib/themes";
@@ -26,6 +27,7 @@ const PREF_TABS = [
   ["general", t("General")],
   ["canvas", t("Workspace")],
   ["sounds", t("Sounds")],
+  ["ai", t("AI Assistant")],
 ] as const;
 type PrefTab = (typeof PREF_TABS)[number][0];
 
@@ -43,7 +45,7 @@ export function PreferencesDialog() {
     if (open) { setP(getPrefs()); setU(getState().units); setTab("general"); }
   }, [open]);
   if (!open) return null;
-  const up = (patch: Partial<Prefs>) => setP({ ...p, ...patch });
+  const up = (patch: Partial<Prefs>) => setP((now) => ({ ...now, ...patch }));
   // themes preview live while the dialog is open; Cancel puts the saved one back
   const close = () => {
     const saved = getPrefs();
@@ -158,8 +160,13 @@ export function PreferencesDialog() {
                     {!storeApp && <Toggle label={t("Check for updates")} value={p.checkUpdatesOnStart} onChange={(checkUpdatesOnStart) => up({ checkUpdatesOnStart })} hint={t("If a newer PiLight is out, it says so and asks before installing. Help ▸ Check for Updates any time.")} />}
                     <Toggle label={t("Show Getting Started")} value={p.welcomeEveryLaunch} onChange={(welcomeEveryLaunch) => up({ welcomeEveryLaunch })} hint={t("It's always in Help ▸ Getting Started")} />
                   </section>
-                  <AssistantSection p={p} up={up} />
                 </div>
+              </>
+            )}
+            {tab === "ai" && (
+              <>
+                <div className="prefs-col"><section><h3>{t("Ask PiLight")}</h3><AskPrefs p={p} up={up} /></section></div>
+                <div className="prefs-col"><AssistantSection p={p} up={up} /></div>
               </>
             )}
             {tab === "sounds" && <SoundsSection p={p} up={up} />}
@@ -387,7 +394,7 @@ function AssistantSection({ p, up }: { p: Prefs; up: (patch: Partial<Prefs>) => 
   const saved = getPrefs().mcpEnabled;
   return (
     <section>
-      <h3>{t("AI Assistant")}</h3>
+      <h3>{t("Other AI assistants")}</h3>
       <Toggle
         label={t("Let AI assistants work in PiLight")}
         value={p.mcpEnabled}
@@ -405,7 +412,7 @@ function AssistantSection({ p, up }: { p: Prefs; up: (patch: Partial<Prefs>) => 
           {!saved ? t("Click OK to switch it on.") : info?.error ? t("Not running: {error}", { error: String(info.error) }) : info?.running ? t("Listening on this computer only (port {port}).", { port: String(info.port) }) : t("Starting…")}
         </div>
       )}
-      {/* the setup text and Copy buttons are in the help, so turning this on doesn't make the tab scroll */}
+      {/* the setup text and Copy buttons are in the help */}
       <button className="link-btn" onClick={() => setState({ prefsOpen: false, helpOpen: "assistant" })}>{t("How it works and how to connect…")}</button>
     </section>
   );

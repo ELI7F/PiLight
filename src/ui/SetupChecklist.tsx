@@ -17,6 +17,7 @@ import { canCalibrate, capsFor, galvoCard } from "../lib/caps";
 import { wasScaled } from "../lib/galvoCal";
 import { setState, useStore } from "../lib/store";
 import { focusLaser, materialTest, openLaserTest } from "../lib/actions";
+import { focusMacro } from "../lib/macros";
 
 export type CheckId = "scale" | "field" | "redDot" | "timing" | "test" | "focus" | "material" | "camera";
 /** `set`: the user clicked the box, so `done` is theirs; otherwise a tick from 0.10.1 (`done` true) or PiLight's own
@@ -70,7 +71,7 @@ export function checklistSteps(m: Machine): Step[] {
     return s;
   }
   const c = capsFor(m);
-  const autoFocus = !!m.autoFocus && c.autoFocusSetting;
+  const autoFocus = (!!m.autoFocus && c.autoFocusSetting) || !!focusMacro(m);
   const s: Step[] = [
     {
       id: "test", title: t("Connect and a first burn"), button: t("Test My Laser…"),

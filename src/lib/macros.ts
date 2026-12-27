@@ -14,6 +14,8 @@ export interface Macro {
   color?: string;
   /** ask "Run …?" before sending. Macros that turn the laser on always ask */
   confirm?: boolean;
+  /** starts the laser's own auto focus: it's the Focus button in the Job pane (the user, 2026-12-27) */
+  focus?: boolean;
 }
 
 /** Button colors: muted enough for text on top in light and dark themes. */
@@ -111,6 +113,10 @@ export function checkMacro(gcode: string): MacroCheck {
 /** Lasers that take G-code a line at a time: GRBL's (USB, network, and the virtual laser, which is GRBL too), Marlin's and Smoothieware's.
  *  Macros, moving the head to a place, and framing with a faint beam are for these. */
 export const takesGcode = (m: Machine | null) => !!m && (capsFor(m).grblCommands || capsFor(m).typedGcode || !!m.virtualLaser);
+
+/** The macro that starts a G-code laser's auto focus, if it has one with something to send. Never one that turns the laser on.
+ *  An xTool S1 takes G-code lines too, though it has no Macros list. */
+export const focusMacro = (m: Machine | null) => (takesGcode(m) || capsFor(m).gcodeJobs ? m!.macros?.find((x) => x.focus && macroLines(x.gcode).length && !checkMacro(x.gcode).fires) : undefined);
 
 /** The list a laser without macros of its own starts from (macros.json from before 2026-12-03, or the defaults). */
 export async function loadMacros(): Promise<Macro[]> {

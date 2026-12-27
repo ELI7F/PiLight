@@ -14,7 +14,10 @@ export type MeasureHow =
   | { kind: "atPoint"; bedBelowFocus: number }
   | { kind: "center"; bedZ: number }
   | { kind: "bedLift" }
-  | { kind: "sensor" };
+  /** `distance`: what the sensor reads in focus, mm; without it, it's only read */
+  | { kind: "sensor"; distance?: number }
+  /** the controller's own auto focus (Ruida) */
+  | { kind: "own" };
 
 /** How to ask this laser to measure, from its capabilities (null: it doesn't; type the height). */
 export function measureHow(c: Caps): MeasureHow | null {
@@ -74,6 +77,8 @@ export interface Caps {
   galvoRotary: boolean;
   /** PiLight can move this laser's powered Z during a job: any gantry or G-code laser, and galvo cards it knows how to */
   jobZ: boolean;
+  /** the Move pane can move its powered Z */
+  jogZ: boolean;
   /** PiLight can't turn a rotary on this (gantry) laser */
   noRotary: boolean;
   /** the controller's name in a laser's summary ("" on no driver) */
@@ -105,7 +110,7 @@ export function capsFor(m: M | null | undefined): Caps {
   const more = {
     jog: !!c.jog, grblCommands: !!c.grblCommands, typedGcode: !!c.typedGcode, gcodeJobs: !!c.gcodeJobs, headOrigin: !!c.headOrigin, homeFirstSwitch: !!c.homeFirstSwitch,
     buttonStart: !!c.buttonStart, panelStart: !!c.panelStart, noFrame: !!c.noFrame, frameWaits: !!c.frameWaits, lastJob: !!c.lastJob, recorder: c.recorder ?? null, powerKnown: c.powerKnown ?? null,
-    corFile: !!c.corFile, galvoCard: !!d?.galvoCard, galvoRotary: !!c.galvoRotary, jobZ: m?.motion !== "galvo" || !!c.gcodeJobs || !!c.galvoZ, noRotary: !!c.noRotary, label: d?.label ?? "", makerApp: d?.makerApp ?? null, note: d?.note ?? null,
+    corFile: !!c.corFile, galvoCard: !!d?.galvoCard, galvoRotary: !!c.galvoRotary, jobZ: m?.motion !== "galvo" || !!c.gcodeJobs || !!c.galvoZ, jogZ: !!(c.jogZ || c.grblCommands || c.typedGcode), noRotary: !!c.noRotary, label: d?.label ?? "", makerApp: d?.makerApp ?? null, note: d?.note ?? null,
   };
   if (!m) return { ownFocus: false, measure: "none", bedZ: 0, autoFocusSetting: false, camera: "none", cameraData: null, ...more };
   const cameraData = xtoolProfileFor(m);
@@ -127,12 +132,14 @@ const LINKS: Record<string, { upload?: boolean; buttonResumes?: boolean; control
   // a WeCreat Lumos on Wi-Fi: the planned job goes up as a file., and its button starts it
   wecreat: { upload: true, plannedJob: true, noJog: true },
   // a Ruida on the network or its USB cable: the planned job goes up as its own file
-  ruida: { upload: true, plannedJob: true },
+  ruida: { upload: true, plannedJob: true, autoFocus: true },
   // a TopWisdom on its USB cable: how it's paused, stopped or homed was never recorded (PiLight#152), so only its own
   // buttons do; frames go move by move, so PiLight can end those
   topwisdom: { upload: true, plannedJob: true, controlsOnLaser: true, stopsFrames: true, noHome: true },
   // no pause was ever recorded on a galvo card: Stop is all PiLight has
   "usb-galvo": { autoFocus: true, plannedJob: true, noPause: true },
+  // the button shows, as on the laser; there's no sensor to focus with
+  virtual: { autoFocus: true },
 };
 
 export interface LinkCaps {

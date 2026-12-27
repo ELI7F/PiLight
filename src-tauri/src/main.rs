@@ -23,6 +23,7 @@ mod open_files;
 mod menu_hover;
 mod session;
 mod connect;
+mod ai;
 mod mcp;
 mod updater;
 mod store_app;
@@ -30,6 +31,7 @@ mod device_index;
 mod plugin_key;
 mod net_camera;
 mod plugin_net;
+mod secrets;
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -1946,6 +1948,10 @@ fn main() {
             device_index::device_package_fetch,
             mcp::mcp_config,
             mcp::mcp_reply,
+            ai::ai_ask,
+            ai::ai_stop,
+            ai::ai_key,
+            ai::ai_models,
             store_app::store_app,
             updater::update_check,
             updater::update_install,
@@ -2030,6 +2036,7 @@ fn main() {
             plugin_net::plugin_device,
             plugin_net::plugin_request,
             plugin_net::plugin_picture,
+            secrets::plugin_password,
             write_file_b64,
             library_load,
             library_save,

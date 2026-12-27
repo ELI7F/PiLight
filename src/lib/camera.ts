@@ -150,8 +150,8 @@ export function undistort(p: Pt, k1: number, w: number, h: number, k2 = 0, k3 = 
 // ---------------------------------------------------------------- calibration
 
 /** Fit a calibration from clicked image points (as seen) and their bed positions. */
-export function calibrate(seen: Pt[], bed: Pt[], k1: number, imageW: number, imageH: number): { h: Mat3; hInv: Mat3; rmsMm: number; maxMm: number } {
-  const und = seen.map((p) => undistort(p, k1, imageW, imageH));
+export function calibrate(seen: Pt[], bed: Pt[], k1: number, imageW: number, imageH: number, k2 = 0): { h: Mat3; hInv: Mat3; rmsMm: number; maxMm: number } {
+  const und = seen.map((p) => undistort(p, k1, imageW, imageH, k2));
   const h = fitHomography(und, bed);
   const hInv = invert3(h);
   const errs = und.map((p, i) => {
@@ -234,4 +234,37 @@ export function autoK1(seen: Pt[], bed: Pt[], imageW: number, imageH: number): n
   }
   const k = (lo + hi) / 2;
   return err(k) <= err(0) ? Math.round(k * 1000) / 1000 : 0;
+}
+
+/** Whether the lens's curve keeps going outward over the whole picture: a fit that folds back can't be right. */
+const unfolded = (k1: number, k2: number) => {
+  for (let r = 0; r <= 1.0001; r += 0.05) if (1 + 3 * k1 * r * r + 5 * k2 * r ** 4 < 0.05) return false;
+  return true;
+};
+
+/**
+ * The lens from the squares: k1, and k2 as well when they reach far enough out in the picture to tell the two apart
+ * (squares near its middle can't: k2 would be a guess that throws the edges off).
+ */
+export function autoLens(seen: Pt[], bed: Pt[], imageW: number, imageH: number): { k1: number; k2: number } {
+  const first = { k1: autoK1(seen, bed, imageW, imageH), k2: 0 };
+  const reach = Math.max(...seen.map((p) => Math.hypot(p.x - imageW / 2, p.y - imageH / 2))) / halfDiag(imageW, imageH);
+  if (reach < 0.55 || seen.length < 9) return first;
+  const err = (k1: number, k2: number) => {
+    if (!unfolded(k1, k2)) return Infinity;
+    try { return calibrate(seen, bed, k1, imageW, imageH, k2).rmsMm; } catch { return Infinity; }
+  };
+  // downhill in both, turning along the valley (raising k2 while lowering k1 changes little): a pattern search
+  let k1 = first.k1, k2 = 0, best = err(k1, 0);
+  for (let step = 0.08; step > 1e-5; step /= 2) {
+    for (let moved = true, n = 0; moved && n < 200; n++) {
+      moved = false;
+      for (const [a, b] of [[1, 0], [0, 1], [1, -1], [1, -2], [1, -1.5], [2, -3]]) for (const s of [step, -step]) {
+        const e = err(k1 + a * s, k2 + b * s);
+        if (e < best) { best = e; k1 += a * s; k2 += b * s; moved = true; }
+      }
+    }
+  }
+  // no better than without it: leave it out
+  return best < 0.9 * err(first.k1, 0) && Math.abs(k2) < 0.6 ? { k1: Math.round(k1 * 1e4) / 1e4, k2: Math.round(k2 * 1e4) / 1e4 } : first;
 }

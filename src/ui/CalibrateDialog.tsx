@@ -20,8 +20,7 @@ import { ROTARY_LAYER, RULER_LAYER, SQUARES_LAYER, rotaryCorrected, rotaryFix, r
 import * as cam from "../lib/cameraRuntime";
 import { saveMachine } from "../lib/machineSettings";
 import { layerFieldsFor } from "../lib/pidev/layerFields";
-import { frameJob, setFlatJobs, setJobsOnBed, startJob, stopLaser } from "../lib/actions";
-import { api } from "../lib/api";
+import { frameJob, frameTest, setFlatJobs, setJobsOnBed, startJob, stopLaser } from "../lib/actions";
 import { burnScales, flat, forgetBurn, lensResult, markScaled, rememberBurn, scaleResult, scalesOf, squaresRatio, type SquareRead } from "../lib/galvoCal";
 import { fmtLenU } from "../lib/units";
 import { t } from "../lib/i18n";
@@ -772,7 +771,7 @@ function RotaryLineTab({ m }: { m: Machine }) {
   const frame = async () => {
     if (framing) return stopLaser();
     try {
-      await api.frameXtoolV2(getState().session, rotaryLine(m), flat(m), 0);
+      await frameTest(rotaryLine(m), flat(m));
       setState({ framing: true, dotOn: false });
       setSeen(true);
     } catch (e) {
@@ -985,7 +984,7 @@ function CameraTab({ m, page, hasCalib, rms }: { m: Machine; page: PageRef; hasC
       <p className="muted-text">
         {hasCalib
           ? t("Aligned to ±{acc}. The camera is lined up with where the laser burns.", { acc: fmtLenU(rms ?? 0, units, units === "in" ? 4 : 2) })
-          : t("Burn nine squares on a letter sheet of black scratch paper and PiLight lines the camera (or a photo of the bed) up with them.")}
+          : t("Engrave nine squares on black scratch paper and PiLight lines the camera (or a photo of the bed) up with them.")}
       </p>
       <p className="muted-text">{t("A camera over the bed is lined up with where the laser burns, so it can't measure the laser's own offset and scale. For those, burn a square, measure it with a ruler and set Scale X / Y in Device Settings.")}</p>
       <button className="btn" onClick={() => setState({ cameraAlignOpen: true })}>{hasCalib ? t("Align again…") : t("Align the camera…")}</button>
