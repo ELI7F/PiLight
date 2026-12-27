@@ -311,14 +311,25 @@ impl<R: Runtime> Session<R> for Bsl {
     }
 
     /// Focus: the head's distance sensor, as ComMarker Studio does (see bsl.rs)
-    fn measure(&mut self, h: &Host<R>, _x: f64, _y: f64, _bed_w: f64, _bed_h: f64, _how: MeasureHow) {
+    fn measure(&mut self, h: &Host<R>, _x: f64, _y: f64, _bed_w: f64, _bed_h: f64, how: MeasureHow) {
         if self.run.is_some() {
             h.console("error", "The laser is busy; focus when it's idle.".into());
             crate::session::emit(&h.app, "xtool-height", HeightMsg { height: None, ok: false });
             return;
         }
+        let MeasureHow::Sensor { distance: Some(target) } = how else {
+            // Device Settings ▸ Read It Now: nothing moves
+            let r = read_height(&mut self.link, &mut self.screen);
+            match &r {
+                Ok(d) => h.console("info", format!("The height sensor reads {d:.1} mm.")),
+                Err(e) => h.console("error", e.clone()),
+            }
+            crate::session::emit(&h.app, "xtool-height", serde_json::json!({ "height": null, "ok": r.is_ok(), "distance": r.ok() }));
+            self.last_poll = Instant::now();
+            return;
+        };
         h.console("info", "Focusing… (the head moves; the laser stays off)".into());
-        let r = focus(&mut self.link, &mut self.screen, &mut self.seq, &|d, t| h.console(d, t));
+        let r = focus(&mut self.link, &mut self.screen, &mut self.seq, target, &|d, t| h.console(d, t));
         match &r {
             Ok(d) => h.console("info", format!("Focused ✓ (the sensor reads {d:.1} mm)")),
             Err(e) => h.console("error", e.clone()),
@@ -623,27 +634,43 @@ fn wait_idle(link: &mut BslLink, max: Duration, listen: &mut dyn FnMut(&mut bool
 
 /// Auto focus: move the head closer until the sensor reads Studio's 210.0 mm. Only moves closer
 /// (a move away was never recorded); checks each move went the expected way before the next.
-fn focus(link: &mut BslLink, n: &mut u8, seq: &mut u8, console: &dyn Fn(&'static str, String)) -> Result<f64, String> {
-    let mut d = read_distance(link, n)?;
-    console("info", format!("The sensor reads {d:.1} mm."));
-    if !(50.0..=400.0).contains(&d) {
-        return Err(format!("The sensor read {d:.1} mm, which can't be right. Is the material under the left red dot? (Clear material: lay paper on it.)"));
+/// The height sensor's reading, when it makes sense, mm.
+fn read_height(link: &mut BslLink, n: &mut u8) -> Result<f64, String> {
+    let d = read_distance(link, n)?;
+    if bsl::FOCUS_RANGE_MM.contains(&d) {
+        return Ok(d);
     }
-    for _ in 0..3 {
-        let off = d - bsl::FOCUS_TARGET_MM;
-        if off.abs() <= bsl::FOCUS_TOLERANCE_MM {
-            return Ok(d);
-        }
-        if off < 0.0 {
-            return Err(format!(
-                "The material is {:.1} mm too close to the head. Raise the head with the laser's up button (about {:.0} mm), then press Focus again.",
-                -off,
-                -off + 1.0
-            ));
-        }
-        if off > bsl::FOCUS_MAX_MOVE_MM {
-            return Err(format!("The material is {off:.0} mm too far away for one move. Lower the head with the laser's down button, then press Focus again."));
-        }
+    Err(format!("The sensor read {d:.1} mm, which can't be right. Is the material under the left red dot? (Clear material: lay paper on it.)"))
+}
+
+/// How far to move the head closer now, mm, with the sensor at `d` and the lens in focus at `target`; None: it's there.
+fn focus_step(d: f64, target: f64, tried: bool) -> Result<Option<f64>, String> {
+    let off = d - target;
+    if off.abs() <= bsl::FOCUS_TOLERANCE_MM {
+        return Ok(None);
+    }
+    if off < 0.0 {
+        return Err(format!(
+            "The material is {:.1} mm too close to the head. Raise the head with the laser's up button (about {:.0} mm), then press Focus again.",
+            -off,
+            -off + 1.0
+        ));
+    }
+    if off > bsl::FOCUS_MAX_MOVE_MM {
+        return Err(format!("The material is {off:.0} mm too far away for one move. Lower the head with the laser's down button, then press Focus again."));
+    }
+    Ok(Some(if tried { off } else { off.min(bsl::FOCUS_TRY_MM) }))
+}
+
+fn focus(link: &mut BslLink, n: &mut u8, seq: &mut u8, target: f64, console: &dyn Fn(&'static str, String)) -> Result<f64, String> {
+    if !bsl::FOCUS_RANGE_MM.contains(&target) {
+        return Err(format!("A focus distance of {target:.1} mm can't be right. Check it in Device Settings."));
+    }
+    let mut d = read_height(link, n)?;
+    console("info", format!("The sensor reads {d:.1} mm; this lens is in focus at {target:.1} mm."));
+    // the short first move, then up to three to get there
+    for i in 0..4 {
+        let Some(off) = focus_step(d, target, i > 0)? else { return Ok(d) };
         link.status(&bsl::status_cmd(0x10, &[0, 1]))?;
         link.status(&bsl::status_cmd(0x10, &[0, 3]))?;
         let p = bsl::packet(bump(seq), &bsl::z_closer(off));
@@ -660,7 +687,7 @@ fn focus(link: &mut BslLink, n: &mut u8, seq: &mut u8, console: &dyn Fn(&'static
             ));
         }
     }
-    let off = d - bsl::FOCUS_TARGET_MM;
+    let off = d - target;
     if off.abs() <= bsl::FOCUS_TOLERANCE_MM * 2.0 {
         Ok(d)
     } else {

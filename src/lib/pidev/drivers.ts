@@ -352,6 +352,7 @@ export const DRIVERS: DriverDescriptor[] = [
       limits: { power: { min: 0, max: 100 }, frequency: { min: 1, max: 4000 }, speed: { min: 1, max: 20000 } },
     },
     settings: { ...GALVO_SETTINGS, zStepsPerMm: n(0, undefined, t("Powered Z: motor steps per mm (0: not known, so jobs don't move Z)")),
+      focusDistance: n(0, 400, t("What the height sensor reads when this lens is in focus, mm (0: not known, so Focus asks)")),
       sourceOutput: n(-1, 31, t("Two sources: the card output, from 0, that picks one (-1: none)")), sourceHigh: b(t("Level of that output for the blue source: on = high")),
       irScale1: n(0, undefined, t("Galvo 1 scale with the infrared source, % (0: as the blue one)")), irScale2: n(0, undefined, t("Galvo 2 scale with the infrared source, %")),
       jobOutput: n(-1, 31, t("A card output, from 0, held on while a job burns, such as a fan's (-1: none)")) },

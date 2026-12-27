@@ -204,3 +204,14 @@ fn a_job_at_one_depth_is_as_before() {
     assert!(!r.log.lock().unwrap().iter().any(|l| l.contains("lower")));
     r.end();
 }
+
+/// Focus goes to the lens's own distance, a short move first, and never away from the material or too far in one go
+#[test]
+fn focus_goes_to_the_lens_distance() {
+    assert_eq!(focus_step(225.6, 210.0, false), Ok(Some(2.0)), "tried with a short move");
+    assert_eq!(focus_step(223.5, 210.0, true), Ok(Some(13.5)));
+    assert_eq!(focus_step(211.0, 210.0, false), Ok(Some(1.0)));
+    assert_eq!(focus_step(300.1, 300.0, true), Ok(None), "in focus, on a longer lens");
+    assert!(focus_step(225.6, 300.0, true).unwrap_err().contains("too close"));
+    assert!(focus_step(225.6, 120.0, true).unwrap_err().contains("too far"));
+}

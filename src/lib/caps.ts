@@ -14,7 +14,8 @@ export type MeasureHow =
   | { kind: "atPoint"; bedBelowFocus: number }
   | { kind: "center"; bedZ: number }
   | { kind: "bedLift" }
-  | { kind: "sensor" };
+  /** `distance`: what the sensor reads in focus, mm; without it, it's only read */
+  | { kind: "sensor"; distance?: number };
 
 /** How to ask this laser to measure, from its capabilities (null: it doesn't; type the height). */
 export function measureHow(c: Caps): MeasureHow | null {
@@ -133,6 +134,8 @@ const LINKS: Record<string, { upload?: boolean; buttonResumes?: boolean; control
   topwisdom: { upload: true, plannedJob: true, controlsOnLaser: true, stopsFrames: true, noHome: true },
   // no pause was ever recorded on a galvo card: Stop is all PiLight has
   "usb-galvo": { autoFocus: true, plannedJob: true, noPause: true },
+  // the button shows, as on the laser; there's no sensor to focus with
+  virtual: { autoFocus: true },
 };
 
 export interface LinkCaps {

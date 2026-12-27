@@ -3,6 +3,7 @@
 //   - each of its lasers sets up from its driver's profile, at every power, and joins the catalog once;
 //   - a .pidev zip reads the same as its folder, and bad devices and G-code templates are refused.
 // Run with `npm run test-devices` (bundled by esbuild, run by node; the built-in profiles come from Rust).
+import { focusMacro } from "../src/lib/macros";
 import { newPlasmaCutter, newPlasmaTable, PLASMA_TABLES, plasmaOf, usesFireControl } from "../src/lib/plasma";
 import { readPlasma } from "../src/lib/plasmaPath";
 import { execFileSync } from "node:child_process";
@@ -650,7 +651,8 @@ writeFileSync(join(root, "target/catalog-machines.json"), JSON.stringify(LASER_C
     measureKind: (m: Machine) => (m.motion === "galvo" ? "center" : m.options?.focus === "bedLift" ? "bedLift" : xtoolProfileFor(m) ? "atPoint" : "none"),
     cameraFromDriver: (m: Machine) => !!xtoolProfileFor(m) || (m.controller === "xtool" && m.family === "xtool-v2"),
     autoFocusMatters: (m: Machine) => m.controller === "bsl",
-    canAutoFocus: (s: S) => s.connKind === "usb-galvo" && s.machine.controller === "bsl" && !!s.machine.autoFocus,
+    // (since 2026-12-27 on the Virtual Laser too)
+    canAutoFocus: (s: S) => (s.connKind === "usb-galvo" || s.connKind === "virtual") && s.machine.controller === "bsl" && !!s.machine.autoFocus,
     // …and since 2026-12-17 a Ruida on its USB cable (a serial port), as on the network
     upload: (s: S) => s.connKind === "xtool-v2" || s.connKind === "xtool-wifi" || (s.connKind === "serial" && s.machine.controller === "ruida"),
     buttonResumes: (s: S) => s.connKind === "xtool-v2",
@@ -1355,6 +1357,22 @@ for (const name of ["F1 / F1 Ultra", "F2", "F2 Ultra", "F2 Ultra UV"]) {
   };
   const cox = find("ComMarker", "COX");
   ok(cox.zAxis && cox.galvo?.zStepsPerMm === 800 && layerFieldsFor(cox).has("zStep"), "COX: steps Z down in a job, 800 steps per mm");
+  // Focus: every lens its own distance, known only for the COX's 140 mm lens
+  {
+    const ms = LASER_CATALOG.find((c) => c.maker === "ComMarker")!.models;
+    const all = ms.filter((x) => /^(COX|Omni XE?\b)/.test(x.model)).map((x) => [x.model, fromCatalog(profiles, "ComMarker", x, x.powers[0])!] as const);
+    ok(all.length === 8 && all.every(([, x]) => x.autoFocus), `COX, Omni X and Omni XE have auto focus (${all.length})`);
+    ok(all.every(([n, x]) => (x.galvo?.focusDistance ?? 0) === (n.startsWith("COX") && x.bedW === 140 ? 210 : 0)), "only the COX's 140 mm lens comes with its focus distance");
+  }
+  // G-code lasers with auto focus: the macro that starts it is the Focus button, and it never turns the laser on
+  {
+    const by = LASER_CATALOG.flatMap((c) => c.models.map((x) => [`${c.maker} ${x.model}`, fromCatalog(profiles, c.maker, x, x.powers[0])!] as const)).filter(([, x]) => focusMacro(x));
+    for (const n of ["WeCreat Vision", "Acmer X1", "TwoTrees TS2", "Monport"]) ok(by.some(([x]) => x.toLowerCase().startsWith(n.toLowerCase())), `${n} has a Focus button`);
+    ok(by.length >= 10 && by.every(([, x]) => x.macros!.filter((y) => y.focus).length === 1), `one focus macro each (${by.length})`);
+    const ts2 = by.find(([x]) => /TS2/.test(x))![1];
+    ok(focusMacro({ ...ts2, macros: [{ id: "x", name: "x", gcode: "M3 S10", focus: true }] }) === undefined, "a macro that turns the laser on is never the Focus button");
+    ok(focusMacro({ ...ts2, controller: "bjjcz", macros: ts2.macros } as Machine) === undefined, "nor on a laser that takes no G-code");
+  }
   const b6 = { ...find("ComMarker", "B6"), zAxis: true };
   ok(!layerFieldsFor(b6).has("zStep") && !layerFieldsFor(b6).has("zOffset"), "a JCZ galvo doesn't show Z fields that would do nothing");
   // the B6 is the B6 MOPA's hardware (the user, 2026-12-20): verified, with the same mirrors and lens

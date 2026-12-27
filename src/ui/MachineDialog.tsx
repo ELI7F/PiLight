@@ -7,12 +7,12 @@ import { PlasmaMachineFields } from "./PlasmaFields";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n";
 import { save as saveFile } from "@tauri-apps/plugin-dialog";
-import { api } from "../lib/api";
+import { api, events } from "../lib/api";
 import { ShareLaserDialog } from "./ShareLaser";
 import { unverifiedModel } from "../lib/laserCatalog";
 import { sendWorks } from "../lib/verifyLaser";
 import { simulating } from "../lib/connKinds";
-import { backUpLaser, openLaserTest, readDollars } from "../lib/actions";
+import { backUpLaser, openLaserTest, readDollars, readSensor } from "../lib/actions";
 import { FRAME_POWER_MAX, finishOf, framePowerPct } from "../lib/frame";
 import { controllerPatch } from "../lib/controllerPatch";
 import { takesGcode } from "../lib/macros";
@@ -184,6 +184,30 @@ function VerifyBanner({ m, set, close }: { m: Machine; set: (m: Machine) => void
   );
 }
 
+/** What the height sensor reads when the lens is in focus. Each lens is a device of its own, so each has its own. */
+function FocusDistance({ m, up }: DeviceTabProps) {
+  // the laser itself has to answer
+  const ready = useStore((s) => s.connected && s.connKind === "usb-galvo" && s.machine?.id === m.id && !s.progress?.running);
+  const reading = useStore((s) => s.measuring);
+  const latest = useRef({ m, up });
+  latest.current = { m, up };
+  const set = (mm: number) => latest.current.up({ galvo: { ...latest.current.m.galvo!, focusDistance: mm } });
+  useEffect(() => {
+    const off = events.height(({ distance }, session) => { if (distance != null && session === getState().session) set(Math.round(distance * 10) / 10); });
+    return () => void off.then((f) => f());
+  }, []);
+  return (
+    <>
+      <div className="row" style={{ alignItems: "flex-end" }}>
+        <Num label={t("Focus distance")} unit="mm" value={m.galvo?.focusDistance ?? 0} min={0} max={400} step={0.1} blank={0} placeholder={t("e.g. {v}", { v: "210" })} onChange={set}
+          hint={t("What the laser's height sensor reads when this lens is in focus. It isn't always what a ruler says")} />
+        <button className="btn small" disabled={!ready || reading} onClick={() => void readSensor()} title={t("Read the height sensor now. Nothing moves, and the laser stays off")}>{reading ? t("Reading…") : t("Read It Now")}</button>
+      </div>
+      <div className="muted-text">{t("Each lens has its own. Connect over USB, focus by hand with this lens, then press Read It Now. The ComMarker COX's 140 mm lens focuses at 210 mm.")}</div>
+    </>
+  );
+}
+
 /** Edit the current machine. */
 export function openMachineSettings() {
   const cur = getState().machine;
@@ -242,6 +266,7 @@ function MachinePage({ m, up }: DeviceTabProps) {
           ) : capsFor(m).measure !== "none" ? (
             <div className="feature-note muted-text">{t("Measures the material and focuses itself (Measure, in the Laser pane)")}</div>
           ) : null}
+          {capsFor(m).autoFocusSetting && m.autoFocus && m.galvo && <FocusDistance m={m} up={up} />}
           {capsFor(m).camera !== "none" ? (
             <div className="feature-note muted-text">{t("Camera: Internal")}</div>
           ) : (

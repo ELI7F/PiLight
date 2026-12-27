@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.commarker.omni-x",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "manufacturer": "ComMarker",
   "model": "Omni X",
   "author": "PiLight",
@@ -14,7 +14,10 @@
     "watts": [
       6,
       12
-    ]
+    ],
+    "features": {
+      "autoFocus": true
+    }
   },
   "driver": {
     "id": "bsl",

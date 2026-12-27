@@ -330,6 +330,9 @@ export interface GalvoSettings {
   fpkIncrement: number;
   /** the powered Z's motor steps per mm (BSL cards; 0 or none = not known, so jobs don't move Z) */
   zStepsPerMm?: number;
+  /** what the height sensor reads when this lens is in focus, mm (BSL cards with auto focus; 0 or none = not entered yet, so
+   *  Focus asks for it) */
+  focusDistance?: number;
   /** BSL cards in lasers with two sources: the card output (from 0) that picks the source; −1 or none = not used */
   sourceOutput?: number;
   /** the level that picks the blue source (none = high); the infrared one is picked by the other */

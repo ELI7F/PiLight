@@ -292,6 +292,10 @@ Only the switches that apply to your laser are shown.
 
 - **Auto focus**: the laser can find its own focus. A **Focus** button appears next to **Frame** when it's connected
   over USB. Lasers that measure the material themselves say so here instead.
+- **Focus distance** (BSL galvo lasers with auto focus): what the laser's height sensor reads when the lens is in focus.
+  Every lens has its own, so enter it once for each lens you've added. To find it, connect over USB, focus by hand with
+  that lens, put the material under the left red dot and press **Read It Now**. Nothing moves. Until it's entered,
+  **Focus** asks for it instead of moving the head.
 - **Camera**: the laser has a built-in or add-on camera (a webcam) for placing designs. It turns on the camera
   buttons in the **Job** panel. Lasers with a camera of their own show "Camera: Internal".
 - **Home when connected**: PiLight sends the head to its home corner as soon as it connects. This needs *limit

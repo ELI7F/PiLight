@@ -608,13 +608,16 @@ pub fn hello_jump() -> Vec<u8> {
 // From the recording (2026-12-02, one Focus press): the head's distance sensor is a Modbus device the
 // card relays to over the status channel (`aa c1 0c <n> <request>`, then `aa c1 04 <n>` fetches the
 // answer). It read 225.600 mm; Studio sent one head move of 12,480 steps (15.6 mm: 800 steps/mm) and a
-// 2000 wait, then read 210.000 mm and stopped. So the target is 210.0 mm and a positive move brings
-// the head closer. A move away was never recorded, so PiLight only moves closer.
+// 2000 wait, then read 210.000 mm and stopped. So the target is 210.0 mm with that lens (140 mm; each
+// lens has its own, Device Settings ▸ Focus distance) and a positive move brings the head closer. A move away was never recorded, so PiLight only moves closer.
 
-/// The distance Studio focused at (sensor reading, mm) on the 140 mm lens.
-pub const FOCUS_TARGET_MM: f64 = 210.0;
 /// Head motor steps per mm.
 pub const Z_STEPS_PER_MM: f64 = 800.0;
+/// The first move of a longer one, mm: small, so a laser whose head goes another way or further than the COX's is caught
+/// before it gets near the material.
+pub const FOCUS_TRY_MM: f64 = 2.0;
+/// What the sensor can sensibly read, mm.
+pub const FOCUS_RANGE_MM: std::ops::RangeInclusive<f64> = 50.0..=400.0;
 /// Close enough, mm.
 pub const FOCUS_TOLERANCE_MM: f64 = 0.2;
 /// The longest move PiLight makes in one go, mm (the recorded one was 15.6).

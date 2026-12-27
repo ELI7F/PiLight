@@ -159,7 +159,9 @@ shapes), **Jump distance limit**, **Short jump delay** and **Long jump delay**.
 ## Focus and motorized Z
 
 On galvo lasers with auto focus, a **Focus** button sits under **Start** in the Job pane. It measures the material and
-moves the lens to focus on it.
+moves the head to the **Focus distance** set for your lens in **Device Settings…**. The first move is only 2 mm, to check
+the head goes the right way. Stay beside the laser the first time you use it with a lens. On the Virtual Laser the button
+is there too, but nothing moves.
 
 On the ComMarker COX, PiLight can also lower the head during a job, so the focus follows the laser into the material:
 **Focus offset** and **Z step per pass** on a layer, and **Step Z down by** on a 3D slice layer. On another laser with a

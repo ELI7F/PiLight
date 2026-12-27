@@ -25,7 +25,7 @@ import { onStart } from "../series";
 import type { ConsoleMsg, Machine, Output } from "../types";
 import { controllerChanges, parseDollars } from "../grblSettings";
 import { frameEnd, frameModeOn, frameMoves, galvoRotaryLoop, galvoRotaryShapes, laserZero, redDotFrame, shapeMoves, userOrigin, userOriginSet } from "../frame";
-import { takesGcode } from "../macros";
+import { takesGcode, focusMacro, macroLines, type Macro } from "../macros";
 import { chunkMm, nextChunks, type HoldPlan } from "../holdJog";
 import { advanceVars, hasVariableText, refreshVariableText } from "./production";
 import { heldToRanges } from "../pidev/layerFields";
@@ -807,8 +807,9 @@ export async function pauseResume() {
   await api.realtime(s.session, resume ? 0x7e : 0x21);
 }
 
-/** Lasers with auto focus on a link that has it (ComMarker COX on USB): the head finds the best height with its sensor. */
-export const canAutoFocus = (s = getState()) => linkCaps(s).autoFocus;
+/** Lasers with auto focus PiLight can start: on a link that has it (ComMarker COX on USB) the head finds the best height with
+ *  its sensor; a G-code laser does it itself, on its focus macro's commands. */
+export const canAutoFocus = (s = getState()) => linkCaps(s).autoFocus || !!focusMacro(s.machine);
 
 /** Plugins' part before the laser measures or focuses. False: it isn't to go on, and the user has been told why. */
 async function pluginsReady(): Promise<boolean> {
@@ -829,14 +830,49 @@ export async function focusLaser() {
   if (now !== PILIGHT) return focusByPlugin(now);
   const s = getState();
   if (!s.connected || !s.machine) return toast(t("Connect to the device first."), "error");
+  const macro = focusMacro(s.machine);
+  if (macro) return focusByMacro(macro);
+  // each lens has its own (the user, 2026-12-27)
+  const distance = s.machine.galvo?.focusDistance ?? 0;
+  if (!(distance > 0)) {
+    setState({ machineDraft: s.machine });
+    return toast(t("Enter the Focus distance for this lens first (under Features), then press Focus."), "error");
+  }
+  if (simulating(s)) return toast(t("The Virtual Laser has no height sensor, so nothing moves. A real one would focus at {d}.", { d: fmtLen(distance, s.units) }), "info");
   setState({ measuring: true });
   if (!(await pluginsReady())) return;
   try {
-    await api.measureHeight(s.session, { x: 0, y: 0 }, placedMachine(s.machine), { kind: "sensor" });
+    await api.measureHeight(s.session, { x: 0, y: 0 }, placedMachine(s.machine), { kind: "sensor", distance });
   } catch (e) {
     setState({ measuring: false });
     toast(String(e), "error");
   }
+}
+
+/** A G-code laser focuses itself: send what starts it. */
+async function focusByMacro({ gcode, name, confirm }: Macro) {
+  const lines = macroLines(gcode);
+  if (simulating(getState())) return toast(t("The Virtual Laser can't focus, so nothing moves. A real one would be sent: {v}", { v: lines.join(" · ") }), "info");
+  if (confirm && !(await ask(t("Run “{name}”?\n\n{v}", { name, v: lines.join("\n") }), { title: t("Run macro"), kind: "info", okLabel: t("Run"), cancelLabel: t("Cancel") }))) return;
+  if (!(await pluginsReady())) return;
+  for (const line of lines) {
+    try {
+      await api.sendLine(getState().session, line);
+    } catch (e) {
+      return toast(t("Macro “{name}” stopped at {line}: {e}", { name, line, e: String(e) }), "error");
+    }
+  }
+}
+
+/** Read the height sensor, moving nothing: what it says comes back as a height event with `distance`. */
+export async function readSensor() {
+  const s = getState();
+  if (!s.machine) return;
+  setState({ measuring: true });
+  await api.measureHeight(s.session, { x: 0, y: 0 }, s.machine, { kind: "sensor" }).catch((e) => {
+    setState({ measuring: false });
+    toast(String(e), "error");
+  });
 }
 
 export async function stopLaser() {

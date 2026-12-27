@@ -220,7 +220,8 @@ export const events = {
     listenLaser<{ state: "waiting" | "done" | "failed"; text: string; seconds: number }>("laser-pairing", f),
   photo: (f: (m: XtoolPhoto, session: number) => void) => listenLaser<XtoolPhoto>("xtool-photo", f),
   learn: (f: (m: { dots: DotSeen[]; error: string | null; bedV: number }, session: number) => void) => listenLaser<{ dots: DotSeen[]; error: string | null; bedV: number }>("xtool-learn", f),
-  height: (f: (h: { height: number | null; ok: boolean }, session: number) => void) => listenLaser<{ height: number | null; ok: boolean }>("xtool-height", f),
+  /** `distance`: the height sensor was only read (Device Settings ▸ Read It Now) */
+  height: (f: (h: { height: number | null; ok: boolean; distance?: number | null }, session: number) => void) => listenLaser<{ height: number | null; ok: boolean; distance?: number | null }>("xtool-height", f),
   menu: (f: (id: string) => void) => listen<string>("menu", (e) => f(e.payload)),
   /** project files were double-clicked: they wait in Rust (open_files.rs) */
   openFiles: (f: () => void) => listen("open-files", () => f()),

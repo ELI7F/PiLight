@@ -1,7 +1,7 @@
 {
   "pidev": 1,
   "id": "com.monport.mega",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "Monport",
   "model": "Mega",
   "author": "PiLight",
@@ -52,6 +52,7 @@
   "macros": [
     {
       "id": "monport-measure",
+      "focus": true,
       "name": "Measure thickness",
       "gcode": "BBB,FOCUS,SET,AUTO"
     },

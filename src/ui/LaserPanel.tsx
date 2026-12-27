@@ -2,7 +2,7 @@ import { isBlade, isCutter } from "../lib/blade";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { MacroButton } from "./Macros";
-import { takesGcode } from "../lib/macros";
+import { focusMacro, takesGcode } from "../lib/macros";
 import { runKey } from "../lib/runOnly";
 import { clearConsole, getState, setState, toast, useStore, type ConnKind } from "../lib/store";
 import { canAutoFocus, canJogZ, connectLaser, disconnectLaser, exportMachineFile, focusLaser, openLaserTest, connectOrOffer, frameJob, goToOrigin, overrideJob, jogZ, pauseResume, rotaryJog, showRedDot, startJob, stopLaser } from "../lib/actions";
@@ -437,6 +437,7 @@ export function JobPane() {
   const uploading = useStore((s) => !!s.upload);
   const autoFocus = useStore((s) => canAutoFocus(s));
   const focusing = useStore((s) => s.measuring);
+  const focusBy = useStore((s) => focusMacro(s.machine)?.name);
   // a plugin focuses this laser; the lasers with a material height have its button there
   usePlugins();
   const byPlugin = useStore((s) => focusKey(s)) !== PILIGHT && !setsOwnFocus();
@@ -513,7 +514,7 @@ export function JobPane() {
             focus={(autoFocus || redDot || byPlugin) && (
               <>
                 {byPlugin ? <PluginFocus /> : autoFocus && (
-                  <button className="btn" disabled={!connected || running || focusing} onClick={focusLaser} title={t("Set the head to the best height for the material under the left red dot (laser off)")}>
+                  <button className="btn" disabled={!connected || running || focusing} onClick={focusLaser} title={focusBy ? t("Start the laser's own auto focus (sends the macro “{name}”)", { name: focusBy }) : t("Set the head to the best height for the material under the left red dot (laser off)")}>
                     {focusing ? <><span className="spinner" />{t("Focusing…")}</> : t("Focus")}
                   </button>
                 )}

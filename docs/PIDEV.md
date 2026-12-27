@@ -99,7 +99,8 @@ Everything is optional unless marked **required**. Units: mm, mm/s, %, kHz, ns, 
   "variants": [ … ],                           // §8
   "settingsPages": [ … ],                      // MakerPage, exactly as deviceTabs.ts
   "materials": { … },                          // §9
-  "macros": [ … ]                              // the manufacturer's starting macros (kept apart from the user's)
+  "macros": [ … ]                              // the manufacturer's starting macros (kept apart from the user's);
+                                               // "focus": true on the one that starts its auto focus: the Focus button
 }
 ```
 

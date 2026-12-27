@@ -550,7 +550,7 @@ const SETTING_LABEL: Record<string, string> = {
   offsetX: tr("Offset X (mm)"), offsetY: tr("Offset Y (mm)"), angle: tr("Rotation (°)"), frameSpeed: tr("Frame speed (mm/s)"), jumpSpeed: tr("Jump speed (mm/s)"),
   minJumpDelay: tr("Min jump delay (µs)"), maxJumpDelay: tr("Max jump delay (µs)"), jumpDistanceLimit: tr("Jump distance limit (mm)"),
   laserOnDelay: tr("Laser on delay (µs)"), laserOffDelay: tr("Laser off delay (µs)"), endDelay: tr("End delay (µs)"), polygonDelay: tr("Polygon delay (µs)"),
-  ticklePulseUs: tr("Tickle pulse (µs)"), tickleKhz: tr("Tickle frequency (kHz)"), fpkStartPower: tr("FPK start power (%)"), fpkIncrement: tr("FPK increment"), zStepsPerMm: tr("Powered Z (steps per mm, 0 = not known)"),
+  ticklePulseUs: tr("Tickle pulse (µs)"), tickleKhz: tr("Tickle frequency (kHz)"), fpkStartPower: tr("FPK start power (%)"), fpkIncrement: tr("FPK increment"), zStepsPerMm: tr("Powered Z (steps per mm, 0 = not known)"), focusDistance: tr("Focus distance (mm, 0 = not known)"),
   fiberType: tr("Fiber type"), qPulse: tr("Q-pulse control"), pwm: tr("PWM power control"), tickle: tr("Tickle"),
   sourceOutput: tr("Source output (from 0, -1 = none)"), sourceHigh: tr("Source output high for blue"), irScale1: tr("Infrared scale, galvo 1 (%)"), irScale2: tr("Infrared scale, galvo 2 (%)"), jobOutput: tr("Output on during jobs (from 0, -1 = none)"),
 };
