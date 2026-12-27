@@ -39,6 +39,8 @@ Out of the box there are two rows of toolbars:
   {{tools.exclude}} Exclude, {{arrange.breakApart}} Break apart, {{arrange.combine}} Combine, {{tools.join}} Auto-join,
   {{tools.dedupe}} Delete duplicates, {{tools.offset}} Offset, {{tools.smooth}} Smooth to curves,
   {{tools.mask}} Mask image to shape and {{tools.textOnPath}} Put text on path.
+- **Ask PiLight:** a line to type what you'd like drawn or changed. It's only there once you've connected an AI service: see
+  [Using an AI assistant](11-ai-assistant.md#ask-pilight-the-line-in-the-toolbar).
 - **Position & Size:** the selection's **X**, **Y**, **Width**, **Height** and **Rotate**, with a
   {{size.lock}} lock to keep its proportions and a 3 × 3 grid that picks the *anchor* (the point that X and Y refer to, and that stays put when
   you resize).
@@ -327,11 +329,6 @@ It happens straight away, without waiting for **OK**.
   off. See [Autosave and recovering unsaved work](#autosave-and-recovering-unsaved-work).
 - **When PiLight opens:** **Check for updates** looks for a newer PiLight each time it opens, and
   **Show Getting Started** shows the Welcome window every time.
-- **AI Assistant:** **Let AI assistants work in PiLight** lets an AI assistant on your computer read and edit the
-  open design, set up layers and prepare the job. It can never start the laser: only you can, with **Start**.
-  **AI assistants can move laser (laser will not fire)** also lets it home, jog and frame; leave it off if anyone
-  might have their hands in the machine. **How it works and how to connect…** explains the setup.
-
 ### Workspace
 
 - **Grid & snapping:** **Show the grid**, **Snap to the grid**, **Grid snap step** (0 picks one for you: 1 mm, or
@@ -352,6 +349,16 @@ It happens straight away, without waiting for **OK**.
     they keep their colors on screen and in your project; the laser always engraves them in gray.
   - **Show images with adjustments** shows pictures as they'll engrave, with their brightness, contrast and
     dithering applied. It's off to start with, so they look as they did when you imported them. It only changes what you see: the laser always uses the settings.
+
+### AI Assistant
+
+- **Ask PiLight:** connects an AI service of your own to the line in the toolbar.
+- **Other AI assistants:** **Let AI assistants work in PiLight** lets an AI assistant app on your computer read and edit the
+  open design, set up layers and prepare the job.
+- **AI assistants can move laser (laser will not fire)** also lets either of them home, jog and frame; leave it off if
+  anyone might have their hands in the machine.
+
+None of them can ever start the laser: only you can, with **Start**. See [Using an AI assistant](11-ai-assistant.md).
 
 ## Saving and opening projects
 

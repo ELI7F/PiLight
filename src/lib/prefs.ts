@@ -49,6 +49,12 @@ export interface Prefs {
   mcpEnabled: boolean;
   /** …and may home, jog, frame and turn the rotary (laser off) */
   mcpAllowMotion: boolean;
+  /** Ask PiLight, the prompt line (ask.ts): the AI service ("" = off), the address of one that isn't in the list, the
+   *  model, and the address a key was saved for (the key itself is in the computer's password store) */
+  aiService: string;
+  aiUrl: string;
+  aiModel: string;
+  aiKeyFor: string;
   // units & grid
   /** speeds per second or per minute ("auto": mm/s with millimeters, in/min with inches); see units.ts */
   speedTime: "auto" | "s" | "min";
@@ -113,6 +119,10 @@ export const DEFAULT_PREFS: Prefs = {
   checkUpdatesOnStart: true,
   mcpEnabled: false,
   mcpAllowMotion: false,
+  aiService: "",
+  aiUrl: "",
+  aiModel: "",
+  aiKeyFor: "",
   showGrid: true,
   snapGridDefault: true,
   snapObjectsDefault: true,

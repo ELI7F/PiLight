@@ -1516,6 +1516,26 @@ function check(ok: unknown, what: string) {
     check(R.turnAt(null, 5) === 0 && R.turnAt(g, 0) === 0 && R.turnAt(g, 1e9) === 0, "and nothing before or after");
   }
 
+  // Ask PiLight, the prompt line (ask.ts)
+  {
+    const A = await import("../src/lib/ask");
+    const St = await import("../src/lib/store");
+    const none = { aiService: "", aiUrl: "", aiModel: "" };
+    check(!A.aiReady(none) && !A.aiReady({ ...none, aiService: "claude" }) && !A.aiReady({ aiService: "gone", aiUrl: "https://x.example", aiModel: "m" }), "the line isn't there without a service and a model");
+    check(A.aiReady({ ...none, aiService: "claude", aiModel: "m" }) && !A.aiReady({ aiService: "other", aiUrl: " ", aiModel: "m" }) && A.aiUrl({ aiService: "other", aiUrl: " https://x.example/v1 " }) === "https://x.example/v1", "and is once there are both");
+    check(A.pickModel(["a", "b"], "b", "a") === "b" && A.pickModel(["a", "b"], "x", "a") === "a" && A.pickModel(["a"], "", "z") === "a" && A.pickModel(["a", "b"], "", "z") === "", "the model to start with");
+    const start = St.getState().doc;
+    St.commit({ ...start, name: "one" } as any);
+    St.commit({ ...start, name: "two" } as any);
+    const end = St.getState().doc;
+    const asked = { running: false, before: start, after: end, tab: St.getState().tabId } as any;
+    check(A.canUndoAsk(asked, St.getState()) && !A.canUndoAsk({ ...asked, tab: "other" }, St.getState()) && !A.canUndoAsk({ ...asked, after: start }, St.getState()), "Undo is there when the request changed something");
+    check(St.undoTo(start) && St.getState().doc === start && !A.canUndoAsk(asked, St.getState()), "one Undo takes all of it back");
+    check(!St.undoTo({ ...start }) && St.getState().doc === start, "and nothing happens when that design is gone");
+    St.redo(); St.redo();
+    check(St.getState().doc === end, "Redo brings it back");
+  }
+
   console.log(failed ? `${failed} of ${checks} edit checks failed.` : `All ${checks} edit checks passed.`);
   process.exit(failed ? 1 : 0);
 })();

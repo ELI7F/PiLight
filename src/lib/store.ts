@@ -552,6 +552,13 @@ export function undo() {
   setState({ doc: d, selection: state.selection.filter((id) => d.items.some((i) => i.id === id)) });
 }
 
+/** Undo until the design is this one again. False: that's no longer possible, and nothing was undone. */
+export function undoTo(doc: Doc): boolean {
+  if (!undoStack.includes(doc)) return false;
+  while (state.doc !== doc) undo();
+  return true;
+}
+
 export function redo() {
   const d = redoStack.pop();
   if (!d) return;

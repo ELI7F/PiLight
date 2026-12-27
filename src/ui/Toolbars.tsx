@@ -22,8 +22,10 @@ import { inPopList, Num, Toggle } from "./fields";
 import { MenuIcon } from "./MenuIcon";
 import { useKeyTip } from "./keyTip";
 import { buttonsFor, getPlugins, usePlugins } from "../lib/plugins/host";
+import { AskBar } from "./AskBar";
+import { aiReady } from "../lib/ask";
 import { PluginIcon } from "./PluginsDialog";
-import { usePrefs } from "../lib/prefs";
+import { getPrefs, usePrefs } from "../lib/prefs";
 import { upY } from "../lib/coords";
 import { fmtLen } from "../lib/units";
 import { OffsetForm } from "./OffsetDialog";
@@ -418,6 +420,7 @@ const BODY: Record<ToolbarId, () => ReactNode> = {
   settings: () => <CommandBar id="settings" />,
   props: () => <PropsBar />,
   plugins: () => null,
+  ask: () => <AskBar />,
 };
 
 /** A toolbar's own buttons, then plugins' (the Plugins window) */
@@ -457,13 +460,15 @@ function targetAt(area: HTMLElement, x: number, y: number): Target | null {
   return { row: rows.length, index: 0 };
 }
 
-const hasPluginBar = () => buttonsFor(getPlugins(), "plugins").length > 0;
+/** toolbars with nothing to show keep their place but aren't there: Plugins without a button, the prompt line without a service */
+const emptyBars = (plugged = getPlugins(), prefs = getPrefs()) => TOOLBAR_IDS.filter((id) => (id === "plugins" && !buttonsFor(plugged, "plugins").length) || (id === "ask" && !aiReady(prefs)));
 
 async function areaMenu() {
   const shown = getToolbars();
+  const none = emptyBars();
   const menu = await Menu.new({
     items: [
-      ...TOOLBAR_IDS.filter((id) => id !== "plugins" || hasPluginBar()).map((id) => ({ text: `${isShown(shown, id) ? "✓ " : "    "}${TOOLBARS[id]}`, action: () => toggleToolbar(id) })),
+      ...TOOLBAR_IDS.filter((id) => !none.includes(id)).map((id) => ({ text: `${isShown(shown, id) ? "✓ " : "    "}${TOOLBARS[id]}`, action: () => toggleToolbar(id) })),
       { item: "Separator" as const },
       { text: t("Reset Toolbars"), action: resetToolbars },
     ],
@@ -578,8 +583,11 @@ function Overflow({ id, from, onClose }: { id: ToolbarId; from: number; onClose:
 export function Toolbars({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
   const saved = useToolbars();
   const plugged = usePlugins();
-  // the Plugins toolbar keeps its place, but shows only while a plugin has a button on it
-  const layout = useMemo(() => (buttonsFor(plugged, "plugins").length ? saved : { ...saved, rows: saved.rows.map((r) => r.filter((id) => id !== "plugins")).filter((r) => r.length) }), [saved, plugged]);
+  const prefs = usePrefs();
+  const layout = useMemo(() => {
+    const none = emptyBars(plugged, prefs);
+    return none.length ? { ...saved, rows: saved.rows.map((r) => r.filter((id) => !none.includes(id))).filter((r) => r.length) } : saved;
+  }, [saved, plugged, prefs]);
   const area = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: ToolbarId; x: number; y: number; target: Target | null } | null>(null);
   useEffect(() => () => document.body.classList.remove("dock-dragging"), []);

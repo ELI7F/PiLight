@@ -27,6 +27,12 @@ export const api = {
   /** Preferences ▸ Assistant: switch the MCP server on / off (mcp.rs) */
   mcpConfig: (enabled: boolean, allowMotion: boolean) => invoke<McpInfo>("mcp_config", { enabled, allowMotion }),
   mcpReply: (id: number, result: unknown, error: string | null) => invoke<void>("mcp_reply", { id, result, error }),
+  /** Ask PiLight (ai.rs): one request, answered when its tools are done; fails with "stopped" after aiStop */
+  aiAsk: (id: number, url: string, model: string, text: string, fresh: boolean) => invoke<{ text: string; tokens: number; long: boolean }>("ai_ask", { id, url, model, text, fresh }),
+  aiStop: (id: number) => invoke<void>("ai_stop", { id }),
+  /** keep the key for this service ("" forgets it); false: only until PiLight quits */
+  aiKey: (url: string, key: string) => invoke<boolean>("ai_key", { url, key }),
+  aiModels: (url: string) => invoke<string[]>("ai_models", { url }),
   onUpdateProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> => listen<{ done: number; total: number }>("update-progress", (e) => cb(e.payload)),
   presets: () => invoke<Machine[]>("machine_presets"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),

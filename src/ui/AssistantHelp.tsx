@@ -48,7 +48,7 @@ export function AssistantHelp() {
 
           <section>
             <h3>{t("1 · Switch it on")}</h3>
-            <p>{t("PiLight ▸ Preferences ▸ Assistant: turn on")}{" "}<b>{t("Let AI assistants work in PiLight")}</b>.</p>
+            <p>{t("PiLight ▸ Preferences ▸ AI Assistant: turn on")}{" "}<b>{t("Let AI assistants work in PiLight")}</b>.</p>
             <div className={`assistant-status ${prefs.mcpEnabled && info?.running ? "on" : ""}`}>{status}</div>
             <div className="row">
               <button className="btn small" onClick={() => setState({ helpOpen: null, prefsOpen: true })}>{t("Open Preferences…")}</button>

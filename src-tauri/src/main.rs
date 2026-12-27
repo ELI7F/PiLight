@@ -23,6 +23,7 @@ mod open_files;
 mod menu_hover;
 mod session;
 mod connect;
+mod ai;
 mod mcp;
 mod updater;
 mod store_app;
@@ -1947,6 +1948,10 @@ fn main() {
             device_index::device_package_fetch,
             mcp::mcp_config,
             mcp::mcp_reply,
+            ai::ai_ask,
+            ai::ai_stop,
+            ai::ai_key,
+            ai::ai_models,
             store_app::store_app,
             updater::update_check,
             updater::update_install,

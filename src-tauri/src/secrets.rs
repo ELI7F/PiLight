@@ -1,6 +1,6 @@
 //! Passwords typed in plugins' panels, for devices on the network that want one. They're kept in the computer's own password
 //! store (Keychain, Credential Manager, or the desktop's on Linux), never in PiLight's files, and a plugin never gets
-//! to see them: plugin_net.rs adds them to its requests, to the device the user agreed to (src/lib/plugins/host.ts).
+//! to see them (nor the key of the user's AI service, kept here too for ai.rs): plugin_net.rs adds them to its requests, to the device the user agreed to (src/lib/plugins/host.ts).
 use base64::Engine;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -14,11 +14,13 @@ const MOST: usize = 500;
 
 /// `app`: this app's identifier, so a build under another name has its own
 fn entry(app: &str, plugin: &str, field: &str) -> Result<keyring::Entry, keyring::Error> {
-    keyring::Entry::new(&format!("{app}.plugins"), &format!("{plugin}/{field}"))
+    // "ai" isn't a plugin: the keys of the services the user connected (ai.rs), by server
+    let of = if plugin == "ai" { "assistant" } else { "plugins" };
+    keyring::Entry::new(&format!("{app}.{of}"), &format!("{plugin}/{field}"))
 }
 
 /// Keep a password, or forget it (empty). False: this computer couldn't store it, so it's only there until PiLight quits.
-fn put(app: &str, plugin: &str, field: &str, text: &str) -> Result<bool, String> {
+pub(crate) fn put(app: &str, plugin: &str, field: &str, text: &str) -> Result<bool, String> {
     if text.len() > MOST || text.chars().any(char::is_control) {
         return Err("That's too long, or has characters a password can't have.".into());
     }
@@ -38,7 +40,7 @@ fn put(app: &str, plugin: &str, field: &str, text: &str) -> Result<bool, String>
     });
     Ok(kept.is_ok())
 }
-fn get(app: &str, plugin: &str, field: &str) -> Result<String, String> {
+pub(crate) fn get(app: &str, plugin: &str, field: &str) -> Result<String, String> {
     let key = (plugin.to_string(), field.to_string());
     if let Some(p) = used(|m| m.get(&key).cloned()) {
         return Ok(p);
