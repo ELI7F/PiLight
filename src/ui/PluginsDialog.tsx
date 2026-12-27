@@ -1,9 +1,9 @@
 // The Plugins window (PLUGINS_KEY in shortcuts.ts opens it; it's on no menu yet): PiLight's list to browse, and the feature plugins installed, each on or off, what it may do and what it last said. One goes in
-// after a look at what it asks for: signed by PiLight, or any other after a warning.
+// after a look at what it asks for. Files can be loaded only in Developer Mode, and only those made for this computer.
 import { useEffect, useState } from "react";
 import { ask, open as openFile } from "@tauri-apps/plugin-dialog";
 import { getState, setState, toast, useStore } from "../lib/store";
-import { blockedIn, checkList, elsewhere, fetchListed, forgetDevice, installPlugin, readPluginFile, removePlugin, resumePlugins, setPluginOn, usePlugins, useWith, type Plugin } from "../lib/plugins/host";
+import { blockedIn, checkList, elsewhere, fetchListed, forHere, forgetDevice, installPlugin, readPluginFile, removePlugin, resumePlugins, setDeveloper, setPluginOn, usePlugins, useWith, type Plugin } from "../lib/plugins/host";
 import { API } from "../lib/plugins/boot";
 import { PERMISSIONS, type Package } from "../lib/plugins/manifest";
 import { updateFor, type Listed } from "../lib/plugins/online";
@@ -140,23 +140,36 @@ export function PluginsDialog() {
                 <button className="btn small" onClick={resumePlugins}>{t("Turn Them On")}</button>
               </div>
             )}
+            <div className="plugin-developer">
+              <Toggle label={t("Developer Mode")} value={st.developer} onChange={setDeveloper} />
+              {st.developer && (
+                <>
+                  <span className="muted-text">{t("For writing and testing plugins. PiLight loads plugin files whose plugin.json lists this computer's ID.")}</span>
+                  <div className="plugin-device">
+                    <span>{t("This computer's ID:")} <code>{st.computer || "—"}</code></span>
+                    {st.computer && <button className="btn small" onClick={() => navigator.clipboard.writeText(st.computer).then(() => toast(t("Copied.")), (e) => toast(String(e), "error"))}>{t("Copy")}</button>}
+                  </div>
+                </>
+              )}
+            </div>
             {!st.plugins.length && <p className="muted-text">{t("No plugins yet.")}</p>}
             {st.plugins.map((p) => {
-              const { id, name, description, commands, version } = p.manifest, block = blockedIn(st, p), update = p.signed !== null ? updateFor(st.list, id, version) : null;
+              const { id, name, description, commands, version } = p.manifest, block = blockedIn(st, p), here = forHere(st, p), update = p.signed !== null ? updateFor(st.list, id, version) : null;
               return (
-                <div key={id} className={`plugin ${p.on && !st.paused && !block ? "" : "off"}`}>
+                <div key={id} className={`plugin ${p.on && !st.paused && !block && here ? "" : "off"}`}>
                   <div className="plugin-head">
                     <PluginIcon icon={commands.find((c) => c.icon)?.icon} size={28} />
                     <div><b>{name}{p.signed !== null && <span className="plugin-good" title={t("Checked by PiLight")}> ✓</span>}</b><By p={p} /></div>
                     {update && update.api <= API && <button className="btn small primary" disabled={busy !== null} onClick={() => get(update)}>{busy === id ? t("Fetching…") : t("Update to {version}", { version: update.version })}</button>}
-                    {!block && <Toggle label={t("On")} value={p.on} onChange={(on) => setPluginOn(id, on)} />}
+                    {!block && here && <Toggle label={t("On")} value={p.on} onChange={(on) => setPluginOn(id, on)} />}
                     <button className="btn small" onClick={() => setShown(shown === id ? null : id)}>{shown === id ? t("Hide details") : t("Show details")}</button>
                     {!p.included && <button className="btn small" onClick={() => remove(p)}>{t("Remove")}</button>}
                   </div>
                   {description && <div>{description}</div>}
                   {p.included ? <div className="muted-text">{t("Comes with PiLight")}</div> : p.signed === null && <div className="muted-text">{t("Not checked by PiLight")}</div>}
+                  {!here && <div className="plugin-warn">{t("Off, because it isn't made for this computer. Its author can add this computer's ID to it.")}</div>}
                   {block && <div className="plugin-warn">{t("Turned off by PiLight: {why}", { why: block.why })}</div>}
-                  {p.on && !block && elsewhere(p) && <div className="muted-text">{t("Not for this laser")}</div>}
+                  {p.on && !block && here && elsewhere(p) && <div className="muted-text">{t("Not for this laser")}</div>}
                   {p.only && (
                     <div className="plugin-only">
                       <span className="muted-text">{t("Only with {lasers}", { lasers: machines.filter((m) => p.only!.includes(m.id)).map((m) => m.name).join(", ") || "—" })}</span>
@@ -184,7 +197,7 @@ export function PluginsDialog() {
           </div>
         )}
         <footer>
-          {!pick && !browse && <><button className="btn" onClick={load}>{t("Load from File…")}</button><span className="muted-text">{t("or drop a plugin file here")}</span></>}
+          {!pick && !browse && st.developer && <><button className="btn" onClick={load}>{t("Load from File…")}</button><span className="muted-text">{t("or drop a plugin file here")}</span></>}
           <span className="spacer" />
           {pick ? (
             <>

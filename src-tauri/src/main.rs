@@ -29,7 +29,9 @@ mod mcp;
 mod updater;
 mod store_app;
 mod device_index;
-mod plugin_key;
+mod computer_id;
+// the plugin registry, or what stands in for it (build.rs)
+include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 mod net_camera;
 mod plugin_net;
 mod secrets;
@@ -1847,7 +1849,7 @@ fn main() {
         )
         .setup(|app| {
             migrate_old_data(app.handle());
-            plugin_key::set_app(&app.config().identifier);
+            registry::set_app(&app.config().identifier);
             create_main_window(app.handle())?;
             // the connection log sees the xTool clients' traffic and everything shown in the Console
             xtool::trace::set(|dir, text| connlog::line(dir, text));
@@ -2012,11 +2014,12 @@ fn main() {
             set_recent_files,
             set_plugin_menu,
             appdata_remove,
-            plugin_key::plugin_open,
-            plugin_key::plugin_answer,
-            plugin_key::plugin_has_list,
-            plugin_key::plugin_list,
-            plugin_key::plugin_fetch,
+            registry::plugin_open,
+            registry::plugin_answer,
+            computer_id::plugin_computer,
+            registry::plugin_has_list,
+            registry::plugin_list,
+            registry::plugin_fetch,
             set_custom_keys,
             set_shortcut_style,
             set_language,

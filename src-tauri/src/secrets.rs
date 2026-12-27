@@ -50,6 +50,23 @@ pub(crate) fn get(app: &str, plugin: &str, field: &str) -> Result<String, String
     Ok(p)
 }
 
+/// As `get`, but tells "none kept" (None) from "the store won't say". For PiLight's own key (the registry's).
+#[allow(dead_code)] // not in a build without the registry
+pub(crate) fn look(app: &str, plugin: &str, field: &str) -> Result<Option<String>, String> {
+    let key = (plugin.to_string(), field.to_string());
+    if let Some(p) = used(|m| m.get(&key).cloned()) {
+        return Ok(Some(p));
+    }
+    match entry(app, plugin, field).and_then(|e| e.get_password()) {
+        Ok(p) => {
+            used(|m| m.insert(key, p.clone()));
+            Ok(Some(p))
+        }
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// How a request takes the password (src/lib/plugins/network.ts checks it)
 #[derive(serde::Deserialize)]
 pub struct Auth {

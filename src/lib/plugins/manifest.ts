@@ -70,6 +70,8 @@ export interface Manifest {
   api: number;
   publisher: string;
   description: string;
+  /** the computers its file loads on while it's written or tested (computer_id.rs); one from PiLight's list needs none */
+  computers: string[];
   permissions: Permission[];
   /** the lasers all of it is for */
   lasers: LaserSpec[];
@@ -97,6 +99,8 @@ export const MAX_FILE = 5 << 20;
 const MAX_UNPACKED = 20 << 20;
 /** a reverse domain name in lowercase, such as com.example.jigsaw */
 export const ID = /^[a-z][a-z0-9-]{0,40}(\.[a-z0-9][a-z0-9-]{0,40}){1,5}$/;
+/** a computer's ID, as the Plugins window shows it */
+const COMPUTER = /^[A-Z0-9]{4}(-[A-Z0-9]{4}){2}$/;
 const COMMAND = /^[a-zA-Z][a-zA-Z0-9-]{0,40}$/;
 
 const bad = (what: string) => new Error(t("plugin.json: {problem}", { problem: what }));
@@ -120,7 +124,7 @@ export function readManifest(text: string, icon: (path: string) => string | null
   let raw: unknown;
   try { raw = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { throw bad("not valid JSON."); }
   const m = obj(raw, "it");
-  known(m, ["$schema", "id", "name", "version", "api", "publisher", "description", "main", "wasm", "permissions", "lasers", "activate", "contributes"], "plugin.json");
+  known(m, ["$schema", "id", "name", "version", "api", "publisher", "description", "main", "wasm", "computers", "permissions", "lasers", "activate", "contributes"], "plugin.json");
   if (typeof m.id !== "string" || !ID.test(m.id)) throw bad("id must be a reverse domain name in lowercase, such as com.example.jigsaw.");
   const name = plain(m.name, 40);
   if (!name) throw bad("name is missing.");
@@ -131,6 +135,10 @@ export function readManifest(text: string, icon: (path: string) => string | null
   if (m.api > API) throw new Error(t("{name} needs a newer PiLight.", { name }));
   if (typeof m.main !== "string" || !/^[\w./-]+\.js$/.test(m.main)) throw bad("main must name a .js file.");
   if (m.wasm !== undefined && (typeof m.wasm !== "string" || !/^[\w./-]+\.wasm$/.test(m.wasm))) throw bad("wasm must name a .wasm file.");
+  const computers = list(m.computers, "computers").map((c) => {
+    if (typeof c !== "string" || !COMPUTER.test(c)) throw bad("computers must be IDs such as 7K3F-9QXA-2MWD, as the Plugins window shows them.");
+    return c;
+  });
   const permissions = [...new Set(list(m.permissions, "permissions"))].map((p) => {
     if (typeof p !== "string" || !Object.prototype.hasOwnProperty.call(PERMISSIONS, p)) throw bad(t("this PiLight doesn't know “{what}” ({where}). The plugin may need a newer PiLight.", { what: plain(String(p), 40), where: "permissions" }));
     return p as Permission;
@@ -245,7 +253,7 @@ export function readManifest(text: string, icon: (path: string) => string | null
       events.push(what);
     } else throw bad(`activate: ${plain(String(v), 60)} isn't command:… or event:….`);
   }
-  return { id: m.id, name, version: m.version, api: m.api, publisher: plain(m.publisher, 60), description: plain(m.description, 300), main: m.main, wasm: (m.wasm as string | undefined) ?? null, permissions, lasers: lasersOf(m.lasers), events, commands, menus, toolbar, panelButtons, panels, layer, tools, steps };
+  return { id: m.id, name, version: m.version, api: m.api, publisher: plain(m.publisher, 60), description: plain(m.description, 300), main: m.main, wasm: (m.wasm as string | undefined) ?? null, computers, permissions, lasers: lasersOf(m.lasers), events, commands, menus, toolbar, panelButtons, panels, layer, tools, steps };
 }
 
 /** Read a .piplugin file. Throws with a message to show. `checked`: its compiled code too (done again when it starts). */
