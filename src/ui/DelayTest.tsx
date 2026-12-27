@@ -4,9 +4,8 @@
 // The user clicks the cleanest square in each row; Use These saves them to the laser.
 import { flat } from "../lib/galvoCal";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../lib/api";
-import { stopLaser } from "../lib/actions";
-import { getState, makeLayer, toast, useStore } from "../lib/store";
+import { runTest, stopLaser } from "../lib/actions";
+import { makeLayer, toast, useStore } from "../lib/store";
 import { t } from "../lib/i18n";
 import type { Doc, GalvoSettings, Item, Layer, Machine, Path } from "../lib/types";
 import { Num } from "./fields";
@@ -88,7 +87,7 @@ export function DelayTest({ m, set }: { m: Machine; set: (p: Partial<GalvoSettin
         }),
       );
       const doc: Doc = { layers, items };
-      await api.sendXtoolV2Job(getState().session, doc, flat(m), 0);
+      await runTest(doc, flat(m));
     } catch (e) {
       setErr(String(e));
     } finally {

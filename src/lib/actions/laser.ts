@@ -579,6 +579,25 @@ async function endFrame(session: number): Promise<boolean> {
   return getState().status?.state !== "Run";
 }
 
+/** Run a calibration test's own design, not the one on the canvas: the galvo tests send theirs straight to the card. The
+ *  Virtual Laser can't take a card's job, so it gets the test as the G-code it plays (the user, 2026-12-27). */
+export async function runTest(doc: import("../types").Doc, m: Machine) {
+  const s = getState();
+  if (!simulating(s)) return api.sendXtoolV2Job(s.session, doc, m, 0);
+  const before = stops;
+  await openSimWindow();
+  const [gcode] = await api.simulatedGcode(doc, m);
+  if (stops === before) await api.startJob(s.session, gcode);
+}
+
+/** Trace a calibration test's outline until Stop; on the Virtual Laser its window draws it, as Frame does. */
+export async function frameTest(path: [number, number][], m: Machine) {
+  const s = getState();
+  if (!simulating(s)) return api.frameXtoolV2(s.session, path, m, 0);
+  openSimWindow().catch(() => {});
+  setState({ simFrame: { shapes: [path], loops: true }, framing: true, dotOn: false });
+}
+
 /** Hold the red dot at the middle of the field, until it's pressed again, Stop, Frame or Start (the user, 2026-12-23). */
 export const showRedDot = () => holdTab(async () => {
   const s = getState(), m = s.machine;

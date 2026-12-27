@@ -20,6 +20,9 @@ does. Results are saved to the laser as soon as you save them; press **Done** to
 Some tabs put their test on a page of its own, called **Calibration**, and take it away again when you press **Done**,
 so your own design isn't touched. While a test is burning, **Done** is greyed out: stop the job first.
 
+To see what a test does first, run it on the Virtual Laser (**View ▸ Virtual Laser**). It frames and burns in its own
+window, but always perfectly, so there's nothing to measure there and nothing worth saving.
+
 Tests that burn on a flat bed always burn with the rotary off, even if it's switched on in the Rotary pane.
 
 <!-- screenshot: the Calibrate Laser dialog on a galvo laser, Galvo lens tab, with its numbered steps -->
