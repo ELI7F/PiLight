@@ -1847,6 +1847,7 @@ fn main() {
         )
         .setup(|app| {
             migrate_old_data(app.handle());
+            plugin_key::set_app(&app.config().identifier);
             create_main_window(app.handle())?;
             // the connection log sees the xTool clients' traffic and everything shown in the Console
             xtool::trace::set(|dir, text| connlog::line(dir, text));

@@ -22,7 +22,7 @@ const MAGIC: &[u8] = b"PIPLUG1\n";
 const SIGNED: &[u8] = b"PiLight plugin 1\0";
 const LISTED: &[u8] = b"PiLight plugin list 1\0";
 const SEALED: &[u8] = b"PiLight plugin seal 1";
-const HANDSHAKE: &[u8] = b"PiLight plugin handshake 1\0";
+const HANDSHAKE: &[u8] = b"PiLight plugin handshake 2\0";
 
 static HIDDEN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/key_piece.bin"));
 
@@ -43,7 +43,27 @@ struct Key {
     hand: String,
 }
 
+/// PiLight's own ID. An app made from its code under another name has one of its own, and gets no keys even if the piece
+/// is in it.
+const PILIGHT: &str = "com.stevemakeseverything.pilight";
+static APP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Once, at the start: this app's ID.
+pub fn set_app(id: &str) {
+    let _ = APP.set(id.into());
+}
+
+fn app_id() -> &'static str {
+    APP.get().map_or("", String::as_str)
+}
+
 fn piece() -> Piece {
+    piece_for(app_id() == PILIGHT)
+}
+fn piece_for(pilight: bool) -> Piece {
+    if !pilight {
+        return Piece { keys: Vec::new(), list: None };
+    }
     let piece: Vec<u8> = std::hint::black_box(HIDDEN).chunks_exact(2).map(|b| b[0] ^ b[1]).collect();
     serde_json::from_slice(&piece).unwrap_or(Piece { keys: Vec::new(), list: None })
 }
@@ -109,12 +129,13 @@ fn open(file: &[u8], keys: &[Key]) -> R<Opened> {
     Ok(Opened { key: h.key, id: h.id, version: h.version, b64: B64.encode(plain) })
 }
 
-fn answer(key: &str, id: &str, question: &str, keys: &[Key]) -> R<String> {
+/// The answer to a plugin's question names the app too, so the plugin knows for certain which one it's in.
+fn answer(key: &str, id: &str, question: &str, app: &str, keys: &[Key]) -> R<String> {
     let q = B64.decode(question).ok().filter(|q| q.len() == 32).ok_or("The plugin's question can't be read.")?;
     let k = keys.iter().find(|k| k.id == key).ok_or("This PiLight can't run signed plugins.")?;
     let seed = B64.decode(&k.hand).map_err(|e| e.to_string())?;
     let pair = signature::Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|e| e.to_string())?;
-    Ok(B64.encode(pair.sign(&[HANDSHAKE, id.as_bytes(), b"\0", &q].concat())))
+    Ok(B64.encode(pair.sign(&[HANDSHAKE, id.as_bytes(), b"\0", app.as_bytes(), b"\0", &q].concat())))
 }
 
 fn check_list(index: &[u8], sig: &[u8], keys: &[Key]) -> R<Value> {
@@ -186,7 +207,7 @@ pub fn plugin_open(b64: String) -> R<Opened> {
 /// Answer a signed plugin that asks whether this is PiLight.
 #[tauri::command]
 pub fn plugin_answer(key: String, id: String, question: String) -> R<String> {
-    answer(&key, &id, &question, &keys())
+    answer(&key, &id, &question, app_id(), &keys())
 }
 
 #[cfg(test)]
@@ -234,17 +255,26 @@ mod tests {
     }
 
     #[test]
+    fn another_app_gets_no_keys() {
+        assert!(piece_for(false).keys.is_empty() && piece_for(false).list.is_none());
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], PILIGHT);
+    }
+
+    #[test]
     fn answers_a_plugins_question() {
         let (k, _) = key("a", 1);
         let q = B64.encode([7; 32]);
-        let a = B64.decode(answer("a", "com.example.a", &q, std::slice::from_ref(&k)).unwrap()).unwrap();
+        let a = B64.decode(answer("a", "com.example.a", &q, PILIGHT, std::slice::from_ref(&k)).unwrap()).unwrap();
         let public = Ed25519KeyPair::from_seed_unchecked(&[3; 32]).unwrap();
-        let said = |id: &str| [HANDSHAKE, id.as_bytes(), b"\0", &[7; 32]].concat();
+        let said = |id: &str, app: &str| [HANDSHAKE, id.as_bytes(), b"\0", app.as_bytes(), b"\0", &[7; 32]].concat();
         let right = signature::UnparsedPublicKey::new(&signature::ED25519, public.public_key().as_ref());
-        assert!(right.verify(&said("com.example.a"), &a).is_ok());
-        assert!(right.verify(&said("com.example.b"), &a).is_err());
-        assert!(answer("a", "x", "AAAA", std::slice::from_ref(&k)).is_err());
-        assert!(answer("a", "x", &q, &[]).is_err());
+        assert!(right.verify(&said("com.example.a", PILIGHT), &a).is_ok());
+        // it doesn't do for another app
+        assert!(right.verify(&said("com.example.a", "com.example.otherapp"), &a).is_err());
+        assert!(right.verify(&said("com.example.b", PILIGHT), &a).is_err());
+        assert!(answer("a", "x", "AAAA", PILIGHT, std::slice::from_ref(&k)).is_err());
+        assert!(answer("a", "x", &q, PILIGHT, &[]).is_err());
     }
 
     #[test]
@@ -271,6 +301,7 @@ mod tests {
     #[test]
     #[ignore]
     fn opens_what_the_tool_signs() {
+        set_app(PILIGHT);
         let f = std::fs::read(std::env::var("PILIGHT_SIGNED_PLUGIN").unwrap()).unwrap();
         let o = open(&f, &keys()).unwrap();
         println!("{} {} {} bytes", o.id, o.version, o.b64.len() * 3 / 4);

@@ -144,7 +144,7 @@ export default function App() {
       api.presets().then((list) => {
         const ms = machineList(list);
         setState({ machines: ms, machine: getState().machine ?? ms.find((m) => m.id === lastMachineId()) ?? ms[0] ?? null });
-        import("@tauri-apps/api/app").then((a) => a.getVersion()).then(loadPlugins).catch((e) => console.warn("plugins", e));
+        import("@tauri-apps/api/app").then((a) => Promise.all([a.getVersion(), a.getIdentifier()])).then(([version, id]) => loadPlugins(version, id)).catch((e) => console.warn("plugins", e));
         // laser devices the user installed join the list; then lasers set up from devices take newer versions' values
         import("./lib/pidev/installed").then(async (d) => { await d.loadInstalledDevices(); d.updateLasersFromDevices(); }).catch(() => {});
         // machines are known now, so a recovered project can pick its own

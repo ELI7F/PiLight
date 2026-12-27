@@ -145,7 +145,7 @@ class Running implements Caller {
       w.onerror = (e) => this.end(e.message || t("It couldn't be started."));
       this.watch = window.setInterval(() => { if (this.owed.length && Date.now() > this.owed[0]) this.end(t("It stopped answering.")); }, 500);
       const { id, name, version } = this.p.manifest;
-      this.post({ do: "start", wasm: bytes, source: this.p.source, native: this.p.native, info: { id, name, version, pilight: APP_VERSION }, limits: LIMITS }, LIMITS.startMs + 5000);
+      this.post({ do: "start", wasm: bytes, source: this.p.source, native: this.p.native, info: { id, name, version, pilight: APP_VERSION, app: APP_ID }, limits: LIMITS }, LIMITS.startMs + 5000);
       this.waiting.splice(0).forEach((m) => this.send(m));
       patch(this.id, { running: true, ended: null });
     } catch (e) {
@@ -579,7 +579,7 @@ async function storePassword(id: string, panel: string, field: string, text: str
   } catch (e) { toast(String(e), "error"); }
 }
 
-let APP_VERSION = "";
+let APP_VERSION = "", APP_ID = "";
 const running = new Map<string, Running>();
 let watcher: ReturnType<typeof watch> | null = null;
 
@@ -845,8 +845,9 @@ const readIncluded = async () => (await Promise.all(INCLUDED.map(async (url) => 
 const readOnly = (v: unknown) => { const l = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 100) : []; return l.length ? l : null; };
 
 /** At start, once the lasers are known (so they aren't told as new). */
-export async function loadPlugins(version: string) {
+export async function loadPlugins(version: string, app = "") {
   APP_VERSION = version;
+  APP_ID = app;
   const raw = await invoke<string>("appdata_load", { name: LIST }).catch(() => "");
   let v: { plugins?: unknown } = {};
   try { v = JSON.parse(raw || "{}"); } catch { /* none, then */ }
