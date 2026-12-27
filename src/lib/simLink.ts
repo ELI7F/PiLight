@@ -10,6 +10,7 @@ import { api, events } from "./api";
 import { getState, setState, subscribeStore, tabState, type AppState, type TabState } from "./store";
 import { simulating } from "./connKinds";
 import type { SimFrame } from "./simFrame";
+import type { SimTurn } from "./rotarySim";
 import type { Layer, Machine, Output } from "./types";
 
 /** One tab's virtual laser, as the virtual laser window needs it. */
@@ -26,6 +27,8 @@ interface SimLaser {
   speed: number;
   /** the frame it's tracing */
   frame: SimFrame | null;
+  /** Test rotation */
+  turn: SimTurn | null;
 }
 
 interface SimSync {
@@ -82,7 +85,7 @@ function simTabs(): { shown: string | null; lasers: SimLaser[] } {
     shown,
     lasers: [...kept].map((tab) => {
       const s = tabNow(tab)!;
-      return { tab, machine: s.machine!, connected: s.connected, session: s.session, output: s.output, layers: s.doc.layers, speed: s.simSpeed, frame: s.connected ? s.simFrame : null };
+      return { tab, machine: s.machine!, connected: s.connected, session: s.session, output: s.output, layers: s.doc.layers, speed: s.simSpeed, frame: s.connected ? s.simFrame : null, turn: s.connected ? s.simTurn : null };
     }),
   };
 }

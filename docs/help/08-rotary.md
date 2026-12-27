@@ -241,6 +241,8 @@ chuck at the sizes you typed, and it rebuilds when you change them.
 - **Instant preview** shows the whole job burned on the cylinder, turned so its middle faces you.
 - **Show travel moves** draws the laser-off moves in blue on the cylinder.
 - Faint ticks near the ends of the cylinder show it turning.
+- **Test rotation** turns the object there too, at the speed of a real one. It always turns the right amount, so it can't
+  tell you whether your steps per rotation are right: only your real rotary can.
 
 It's a safe way to check that a design fits round the object and sits where you expect before burning anything.
 

@@ -1505,6 +1505,17 @@ function check(ok: unknown, what: string) {
     check(M.usualMaterial({ motion: "galvo", kind: "fiber" }) === "stainless" && M.usualMaterial({ motion: "galvo", kind: "co2" }) === "plywood" && M.usualMaterial({ motion: "gantry", kind: "diode" }) === "plywood", "what starts on the bed");
   }
 
+  // Test rotation on the Virtual Laser
+  {
+    const R = await import("../src/lib/rotarySim");
+    const m = (motion: string, kind: string) => ({ motion, rotary: { kind, objectDiameter: 80, rollerDiameter: 40 } }) as any;
+    const g = R.testTurn(m("gantry", "roller"), 1000), roll = R.testTurn(m("galvo", "roller"), 0), chuck = R.testTurn(m("galvo", "chuck"), 0);
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+    check(near(g.surface, Math.PI * 80) && near(roll.surface, Math.PI * 40) && near(chuck.surface, -Math.PI * 80), "a gantry turns the object once, a galvo its roller or chuck");
+    check(R.turnAt(g, 1000) === 0 && near(R.turnAt(g, 2500), g.surface / 2) && near(R.turnAt(g, 4000), g.surface) && near(R.turnAt(g, 5500), g.surface / 2) && R.turnAt(g, 7000) === 0, "out and back");
+    check(R.turnAt(null, 5) === 0 && R.turnAt(g, 0) === 0 && R.turnAt(g, 1e9) === 0, "and nothing before or after");
+  }
+
   console.log(failed ? `${failed} of ${checks} edit checks failed.` : `All ${checks} edit checks passed.`);
   process.exit(failed ? 1 : 0);
 })();

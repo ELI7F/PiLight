@@ -8,6 +8,7 @@ import { fmtLen } from "../units";
 import { designName } from "../projectName";
 import { capsFor, holdsRedDot, leftoverOffset, linkCaps, measureHow, NO_OFFSET, offsetKey, rotaryRefused } from "../caps";
 import { openSimWindow } from "../simLink";
+import { testTurn } from "../rotarySim";
 import { takeLaser } from "../takeLaser";
 import { patchMachine } from "../machineSettings";
 import { connectionOf, linkOf, realLink, simulating } from "../connKinds";
@@ -1005,6 +1006,15 @@ export function jogZ(up: number) {
 export function rotaryTest() {
   const s = getState();
   if (!s.machine || !s.connected) return toast(t("Connect to the device first."), "error");
+  if (simulating(s)) {
+    if (s.progress?.running && !s.framing) return toast(t("The laser is still running a job. Stop it or wait for it to finish."), "info");
+    const { tabId } = s;
+    // once its window is there to show it
+    openSimWindow()
+      .then(() => { const m = getState().machine; if (m && getState().tabId === tabId) setState({ simTurn: testTurn(m, Date.now()) }); })
+      .catch((e) => toast(String(e), "error"));
+    return;
+  }
   // galvo cards turn the motor by steps: one turn of the roller / chuck, then back
   if (s.machine.motion === "galvo") {
     const per = rotarySteps(s.machine.rotary);
