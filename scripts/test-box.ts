@@ -1,5 +1,6 @@
 // Box Maker geometry checks: npm run test-box
 import { DEFAULT_BOX, makeBox, type Panel } from "../src/lib/boxMaker";
+import { DEFAULT_CURVED, makeCurvedBox, type CurvedParams } from "../src/lib/curvedBox";
 import { DEFAULT_HEX, makeHexBox } from "../src/lib/hexBox";
 
 let bad = 0, n = 0;
@@ -91,6 +92,50 @@ const hc = circle(hHole.panels[1].paths[1].pts);
 ok(near(hc.cx, side, 1e-6) && near(hc.cy, DEFAULT_HEX.across / 2, 1e-6) && near(hc.r, 6, 1e-6), "hex lid hole is centered with diameter 12");
 const hBig = makeHexBox({ ...DEFAULT_HEX, closedTop: true, lidHole: 1000 });
 ok(hBig.warnings.some((w) => w.includes("too big")) && hBig.panels[1].paths.length === 1, "too-big hex lid hole is refused");
+
+// Curved box: sizes, the wall's length once bent, tabs that meet gaps, and cuts that never sever the wall
+const area = (pts: { x: number; y: number }[]) => Math.abs(pts.reduce((a, q, i) => { const r = pts[(i + 1) % pts.length]; return a + q.x * r.y - r.x * q.y; }, 0)) / 2;
+const curvedCases: [string, Partial<CurvedParams>][] = [
+  ["default", {}], ["inside, lid", { inside: true, closedTop: true, lidHole: 12 }], ["one large corner", { bends: 1, radius: 30 }],
+  ["two, rectangles", { bends: 2, cutShape: "rectangle", closedTop: true }], ["arcs, one row", { cutShape: "arc", cutRows: 1 }],
+  ["thick and tight", { thickness: 6, radius: 5, width: 60, depth: 50 }], ["radius too big", { radius: 500 }], ["tiny", { width: 10, depth: 10, height: 10 }],
+  ["wide bridges", { cutGap: 50, cutRows: 20, cutPitch: 0.5 }],
+];
+for (const [what, patch] of curvedCases) {
+  const q: CurvedParams = { ...DEFAULT_CURVED, ...patch }, c = makeCurvedBox(q), th = q.thickness, wallP = c.panels.at(-1)!;
+  for (const pn of c.panels) checkPanel(pn, `curved ${what}: ${pn.name}`);
+  const o = c.outer, i = c.inner, lidT = q.closedTop ? th : 0;
+  ok(near(o.w, i.w + 2 * th) && near(o.d, i.d + 2 * th) && near(o.h, i.h + th + lidT), `curved ${what}: outside is inside plus the material`);
+  if (what !== "tiny") ok(near(q.inside ? i.w : o.w, q.width) && near(q.inside ? i.d : o.d, q.depth) && near(q.inside ? i.h : o.h, q.height), `curved ${what}: the asked size`);
+  // walked round at half its thickness, the bent wall is as long as the flat one
+  let walked = 0;
+  const mid = (x: number) => { const a = c.wall.at(x); return { x: a.x + a.nx * th / 2, y: a.y + a.ny * th / 2 }; };
+  const N = 20000;
+  for (let j = 0; j < N; j++) { const a = mid((c.wall.length * j) / N), b = mid((c.wall.length * (j + 1)) / N); walked += Math.hypot(a.x - b.x, a.y - b.y); }
+  ok(near(walked, c.wall.length, 0.02), `curved ${what}: wall length ${c.wall.length} fits round (${walked})`);
+  // the bottom fills its inside outline plus exactly the places where the wall has no tab
+  ok(c.wall.spans.every((s, j, all) => near(s.x0, j ? all[j - 1].x1 : 0, 1e-6)) && near(c.wall.spans.at(-1)!.x1, c.wall.length, 1e-6), `curved ${what}: the spans cover the wall`);
+  const gaps = c.wall.spans.filter((s) => !s.tab), first = c.wall.spans[0];
+  ok(gaps.length >= 4 && c.wall.spans.filter((s) => s.bend).every((s) => s.tab), `curved ${what}: every side has a tab of the bottom, the bends none`);
+  const inside = area(Array.from({ length: 4000 }, (_, j) => c.wall.at((c.wall.length * j) / 4000)));
+  ok(near(area(c.panels[0].paths[0].pts), inside + gaps.reduce((a, s) => a + (s.x1 - s.x0) * th, 0), inside * 0.002), `curved ${what}: the bottom's tabs fill the wall's gaps`);
+  const flat = area(wallP.paths[0].pts), full = c.wall.length * (i.h + th + lidT);
+  ok(near(flat, full - gaps.reduce((a, s) => a + (s.x1 - s.x0) * (th + lidT), 0), 1e-3), `curved ${what}: the wall's gaps are as deep as the material`);
+  const seamAt = c.wall.at(0);
+  ok(near(seamAt.x, o.w / 2, q.bends === 4 ? 1e-6 : o.w / 4) && near(seamAt.y, o.d - th) && first.x0 === 0, `curved ${what}: the ends meet at the back`);
+  // no line of cuts goes from edge to edge: in every column some material is left, and columns stay apart
+  const cols = new Map<string, number>();
+  for (const path of wallP.paths.slice(1)) {
+    const px = path.pts.map((r) => r.x), py = path.pts.map((r) => r.y), key = ((Math.min(...px) + Math.max(...px)) / 2).toFixed(1);
+    cols.set(key, (cols.get(key) ?? 0) + Math.max(...py) - Math.min(...py));
+    ok(Math.min(...py) >= -1e-6 && Math.max(...py) <= wallP.h + 1e-6, `curved ${what}: cuts stay in the wall`);
+  }
+  ok(c.cuts === wallP.paths.length - 1 && c.cuts > 0, `curved ${what}: has bend cuts`);
+  ok([...cols.values()].every((v) => v < wallP.h - 0.2), `curved ${what}: no column cuts right through`);
+}
+ok(makeCurvedBox({ ...DEFAULT_CURVED, radius: 500 }).warnings.some((w) => w.includes("radius was changed")), "a radius that doesn't fit is changed, and said");
+ok(makeCurvedBox(DEFAULT_CURVED).warnings.length === 0, "the usual curved box has no warnings");
+ok(makeCurvedBox({ ...DEFAULT_CURVED, closedTop: true, lidHole: 1000 }).warnings.some((w) => w.includes("too big")), "too-big curved lid hole is refused");
 
 console.log(`${n - bad}/${n} checks passed`);
 if (bad) process.exit(1);

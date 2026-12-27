@@ -103,7 +103,12 @@ pub fn rgba(id: &str, dark: bool, px: u32) -> Option<(Vec<u8>, u32, u32)> {
             )
         }
     };
-    let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).ok()?;
+    draw(&svg, px)
+}
+
+/// An SVG file as straight RGBA, `px` × `px`.
+fn draw(svg: &str, px: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
     // fitted into the square, kept in proportion and centered
     let sz = tree.size();
     let k = (px as f32 / sz.width()).min(px as f32 / sz.height());
@@ -122,6 +127,44 @@ pub fn rgba(id: &str, dark: bool, px: u32) -> Option<(Vec<u8>, u32, u32)> {
     Some((data, px, px))
 }
 
+/// A language's flag for the 🌐 menu, by the language's code: drawn here, since Windows has no flag emoji.
+/// 24 × 16 in a 24 × 24 box. None for a language without one: its row then has a tick of its own.
+fn flag_svg(code: &str) -> Option<String> {
+    // three stripes: across, or side by side
+    let across = |a: &str, b: &str, c: &str| {
+        format!(r#"<path fill="{a}" d="M0 4h24v5.34H0z"/><path fill="{b}" d="M0 9.33h24v5.34H0z"/><path fill="{c}" d="M0 14.67h24V20H0z"/>"#)
+    };
+    let beside = |a: &str, b: &str, c: &str| {
+        format!(r#"<path fill="{a}" d="M0 4h8v16H0z"/><path fill="{b}" d="M8 4h8v16H8z"/><path fill="{c}" d="M16 4h8v16h-8z"/>"#)
+    };
+    let art = match code {
+        "en" => concat!(
+            r##"<path fill="#012169" d="M0 4h24v16H0z"/>"##,
+            r##"<path stroke="#fff" stroke-width="3.2" d="M0 4l24 16M24 4L0 20"/><path stroke="#c8102e" stroke-width="1.2" d="M0 4l24 16M24 4L0 20"/>"##,
+            r##"<path stroke="#fff" stroke-width="5.4" d="M12 4v16M0 12h24"/><path stroke="#c8102e" stroke-width="3.2" d="M12 4v16M0 12h24"/>"##
+        )
+        .to_string(),
+        "cs" => r##"<path fill="#fff" d="M0 4h24v8H0z"/><path fill="#d7141a" d="M0 12h24v8H0z"/><path fill="#11457e" d="M0 4l12 8-12 8z"/>"##.to_string(),
+        "de" => across("#000", "#d00", "#ffce00"),
+        "es" => r##"<path fill="#aa151b" d="M0 4h24v16H0z"/><path fill="#f1bf00" d="M0 8h24v8H0z"/>"##.to_string(),
+        "fr" => beside("#002654", "#fff", "#ce1126"),
+        "it" => beside("#009246", "#fff", "#ce2b37"),
+        "ru" => across("#fff", "#0039a6", "#d52b1e"),
+        "uk" => r##"<path fill="#0057b7" d="M0 4h24v8H0z"/><path fill="#ffd700" d="M0 12h24v8H0z"/>"##.to_string(),
+        "zh-CN" => r##"<rect y="4" width="24" height="16" fill="#de2910"/><polygon fill="#ffde00" points="5.00,5.40 5.67,7.47 7.85,7.47 6.09,8.75 6.76,10.83 5.00,9.55 3.24,10.83 3.91,8.75 2.15,7.47 4.33,7.47"/><polygon fill="#ffde00" points="10.38,4.57 10.35,5.37 11.10,5.64 10.33,5.86 10.30,6.66 9.86,5.99 9.09,6.22 9.58,5.59 9.13,4.92 9.88,5.20"/><polygon fill="#ffde00" points="11.81,6.52 12.18,7.22 12.97,7.08 12.42,7.66 12.79,8.36 12.07,8.01 11.52,8.59 11.63,7.80 10.91,7.45 11.70,7.31"/><polygon fill="#ffde00" points="12.19,9.32 12.30,10.11 13.09,10.25 12.37,10.60 12.48,11.39 11.93,10.81 11.21,11.16 11.58,10.46 11.03,9.88 11.82,10.02"/><polygon fill="#ffde00" points="9.62,11.37 10.12,12.00 10.87,11.72 10.42,12.39 10.91,13.02 10.14,12.79 9.70,13.46 9.67,12.66 8.90,12.44 9.65,12.17"/>"##.to_string(),
+        _ => return None,
+    };
+    // the thin edge keeps white and black stripes visible on light and dark menus
+    Some(format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><clipPath id="f"><rect y="4" width="24" height="16" rx="1.5"/></clipPath><g clip-path="url(#f)">{art}</g><rect x=".4" y="4.4" width="23.2" height="15.2" rx="1.2" fill="none" stroke="#808080" stroke-opacity=".6" stroke-width=".8"/></svg>"##
+    ))
+}
+
+/// A language's flag as an image, like `rgba`.
+pub fn flag(code: &str, px: u32) -> Option<(Vec<u8>, u32, u32)> {
+    draw(&flag_svg(code)?, px)
+}
+
 /// For the right-click menus built in the UI.
 #[tauri::command]
 pub fn menu_icon(id: String, dark: bool) -> Option<(Vec<u8>, u32, u32)> {
@@ -138,6 +181,19 @@ mod tests {
             assert!(px.chunks(4).any(|p| p[3] > 0), "{id} drew nothing");
         }
         assert!(super::specs().len() > 80);
+    }
+
+    /// Every language in the 🌐 menu has a flag, and no two look the same.
+    #[test]
+    fn every_language_has_a_flag() {
+        let ts = include_str!("../../src/lib/i18n.ts");
+        let codes: Vec<&str> = ts.split("{ code: \"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        assert!(codes.len() >= 8, "{codes:?}");
+        let drawn: Vec<_> = codes.iter().map(|c| super::flag(c, 36).unwrap_or_else(|| panic!("no flag for {c}")).0).collect();
+        for (i, a) in drawn.iter().enumerate() {
+            assert!(a.chunks(4).filter(|p| p[3] == 255).count() > 700, "{} drew too little", codes[i]);
+            assert!(drawn[..i].iter().all(|b| a != b), "{} looks like another", codes[i]);
+        }
     }
 
     #[test]

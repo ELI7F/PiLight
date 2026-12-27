@@ -18,11 +18,13 @@ import progress from "../locales/progress.json";
 /** The languages PiLight knows, in their own words. */
 export const LANGUAGES: { code: string; name: string }[] = [
   { code: "en", name: "English" },
+  { code: "cs", name: "Čeština" },
   { code: "de", name: "Deutsch" },
   { code: "es", name: "Español" },
   { code: "fr", name: "Français" },
   { code: "it", name: "Italiano" },
   { code: "ru", name: "Русский" },
+  { code: "uk", name: "Українська" },
   { code: "zh-CN", name: "简体中文" },
 ];
 /** Shows every translated piece of text in look-alike accented letters, so text that isn't translated yet stands out. */
@@ -77,14 +79,14 @@ export const languageLabel = (code: string) => {
 export const autoLabel = () => t("Match the system ({language})", { language: nameOf(systemLanguage()) });
 
 /** The 🌐 menu (the end of the menu bar), the only place to choose: one item per language, the chosen one
- *  ticked (ids "lang.<code>"), then Pseudo for translators. "-" is a separator line. */
+ *  ticked (ids "lang.<code>"), each with its flag (drawn by icons.rs `flag_svg`), then Pseudo for translators. "-" is a separator line. */
 export function syncLanguageMenu(choice: string) {
-  const menu: [string, string, boolean][] = [
-    ["lang.auto", autoLabel(), choice === "auto" || !choice],
-    ["-", "", false],
-    ...LANGUAGES.map((l): [string, string, boolean] => [`lang.${l.code}`, languageLabel(l.code), choice === l.code]),
-    ["-", "", false],
-    [`lang.${PSEUDO}`, t("Pseudo (shows untranslated text, for translators)"), choice === PSEUDO],
+  const menu: [string, string, boolean, string][] = [
+    ["lang.auto", autoLabel(), choice === "auto" || !choice, systemLanguage()],
+    ["-", "", false, ""],
+    ...LANGUAGES.map((l): [string, string, boolean, string] => [`lang.${l.code}`, languageLabel(l.code), choice === l.code, l.code]),
+    ["-", "", false, ""],
+    [`lang.${PSEUDO}`, t("Pseudo (shows untranslated text, for translators)"), choice === PSEUDO, ""],
   ];
   invoke("set_language", { strings: dict, menu }).catch(() => {});
 }

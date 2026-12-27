@@ -401,7 +401,7 @@ fn set_plugin_menu(app: tauri::AppHandle, items: Vec<menu::PluginItem>, icons: s
 /// The interface language's text (English → translation) for the native menus and the View ▸ Language
 /// choices (id, label, ticked; id "-" is a separator); rebuilds the menus.
 #[tauri::command]
-fn set_language(app: tauri::AppHandle, strings: std::collections::HashMap<String, String>, menu: Vec<(String, String, bool)>) {
+fn set_language(app: tauri::AppHandle, strings: std::collections::HashMap<String, String>, menu: Vec<(String, String, bool, String)>) {
     *menu::STRINGS.lock().unwrap() = Some(strings);
     *menu::LANG_MENU.lock().unwrap() = menu;
     if let Ok(m) = menu::build(&app) {
