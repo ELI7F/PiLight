@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { MacroButton } from "./Macros";
 import { focusMacro, takesGcode } from "../lib/macros";
 import { runKey } from "../lib/runOnly";
-import { clearConsole, getState, setState, toast, useStore, type ConnKind } from "../lib/store";
+import { clearConsole, getState, setSelectedOnly, setState, toast, useStore, type ConnKind } from "../lib/store";
 import { canAutoFocus, canJogZ, connectLaser, disconnectLaser, exportMachineFile, focusLaser, openLaserTest, connectOrOffer, frameJob, goToOrigin, overrideJob, jogZ, pauseResume, rotaryJog, showRedDot, startJob, stopLaser } from "../lib/actions";
 import { Num, Section, Segmented, Select, Toggle, PopSelect } from "./fields";
 import { fmtLen, fmtSizeU, type Units } from "../lib/units";
@@ -104,7 +104,7 @@ function SelectedOnly() {
   const some = useStore((s) => s.selection.length > 0);
   if (!on && !some) return null;
   return (
-    <Toggle label={on && !some ? t("Selected only: nothing selected") : t("Selected only")} value={on} onChange={(selectedOnly) => setState({ selectedOnly })}
+    <Toggle label={on && !some ? t("Selected only: nothing selected") : t("Selected only")} value={on} onChange={setSelectedOnly}
       hint={t("Start, Frame and the preview use only the shapes you've selected. They go where the whole design would put them.")} />
   );
 }

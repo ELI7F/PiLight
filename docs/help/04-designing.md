@@ -790,6 +790,13 @@ The {{tools.apps}} Apps button on the rail opens three built-in tools:
 - {{tools.boxMaker}} **Box Maker**: designs boxes with finger joints, or tabs and slots, ready to cut.
   - **Rectangular** boxes can have dividers and a fitted or sliding lid. **Hexagonal** boxes have six equal walls and an
     optional fitted lid; **Across flats** is the distance between two opposite walls.
+  - **Curved** boxes have rounded corners and a single wall that bends round them, with rows of cuts that make it
+    flexible. **Bend radius** sets the large corners, and **Large corners** how many there are; the others are bent
+    tighter. **Bend cuts** picks the shape of the cuts. If the wall is too stiff, make **Cut spacing** or
+    **Gap between cuts** smaller, or **Cuts per column** fewer; if it breaks, do the opposite. How well it bends depends
+    on the material, so try one corner on a scrap piece first. Glue the wall's ends together at the back.
+  - **Parts** shows the pieces to cut: scroll to zoom, drag to move, double-click for the whole sheet. **3D** shows the
+    finished box: drag to turn it, and turn **Show the lid** off to look inside.
   - **Finger count** goes by the finger width, or choose **Set finger count** and type how many go along each edge. It's always
     an odd number.
   - **Lid hole Ø** cuts a hole in the middle of the lid for a screw or a handle.

@@ -56,7 +56,7 @@ export default async function (check: (ok: unknown, what: string) => void, wasm:
   // ---- running
   const box = async (b: Uint8Array, source: string, more = {}) => {
     const logs: string[] = [], done: (string | null)[] = [];
-    const e = await Engine.create(wasm(), { id: "a.b", name: "T", version: "1.0.0", pilight: "1.0.0" }, { call: () => {}, log: (k, x) => logs.push(`${k} ${x}`), done: (_, x) => done.push(x), step: () => {} }, { ...LIMITS, nativeMemory: 1 << 24, startMs: 400, ...more }, b);
+    const e = await Engine.create(wasm(), { id: "a.b", name: "T", version: "1.0.0", pilight: "1.0.0", app: "com.example.app" }, { call: () => {}, log: (k, x) => logs.push(`${k} ${x}`), done: (_, x) => done.push(x), step: () => {} }, { ...LIMITS, nativeMemory: 1 << 24, startMs: 400, ...more }, b);
     const t = performance.now();
     let error: Error | null = null;
     try { e.start(source); } catch (x) { error = x as Error; }
@@ -65,7 +65,7 @@ export default async function (check: (ok: unknown, what: string) => void, wasm:
   {
     const b = await box(mod(SEVEN), `console.log(pilight.wasm.f(1, "a", new Float64Array(3), new Uint8Array(5), { a: 1 }, null, true)); console.log(Object.keys(pilight.wasm)); try { pilight.wasm.g = 1 } catch { console.log("fixed") }`);
     check(b.logs.join("|") === 'info 7|info ["f"]|info fixed', `a call gives its answer, and the functions can't be swapped (${b.logs.join("|")}, ${b.error?.message})`);
-    const none = await Engine.create(wasm(), { id: "a.b", name: "T", version: "1.0.0", pilight: "1.0.0" }, { call: () => {}, log: (_, x) => b.logs.push(x), done: () => {}, step: () => {} });
+    const none = await Engine.create(wasm(), { id: "a.b", name: "T", version: "1.0.0", pilight: "1.0.0", app: "com.example.app" }, { call: () => {}, log: (_, x) => b.logs.push(x), done: () => {}, step: () => {} });
     none.start("console.log(String(pilight.wasm))");
     check(b.logs.at(-1) === "null", "a plugin without any has none");
   }

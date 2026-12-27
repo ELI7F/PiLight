@@ -13,7 +13,7 @@ const quick = { ...LIMITS, memory: 16 << 20, startMs: 300, commandMs: 300, event
 
 async function box(source: string, limits = quick) {
   const calls: { id: number; method: string; args: any; pixels?: Uint8Array | null }[] = [], logs: string[] = [], done: [number, string | null][] = [], steps: { run: number; json: string; error: string | null; pixels: Uint8Array | null }[] = [];
-  const e = await Engine.create(wasm(), { id: "a.b", name: "Test", version: "1.0.0", pilight: "1.0.0" }, {
+  const e = await Engine.create(wasm(), { id: "a.b", name: "Test", version: "1.0.0", pilight: "1.0.0", app: "com.example.app" }, {
     call: (id, method, args, pixels) => calls.push({ id, method, args: JSON.parse(args), pixels }), log: (_k, x) => logs.push(x), done: (r, x) => done.push([r, x]), step: (run, json, error, pixels) => steps.push({ run, json, error, pixels }),
   }, limits);
   let error: unknown = null;
@@ -50,6 +50,8 @@ const fails = (f: () => void) => { try { f(); return null; } catch (e) { return 
   {
     const b = await box(`pilight.commands.on("go", async () => { const l = await pilight.design.list({ selected: true }); console.log("n", l.length); });`);
     check(!b.error, "a plain plugin starts");
+    const who = await box(`console.log(pilight.app.id, pilight.version); try { pilight.app.id = "x"; } catch {} console.log(pilight.app.id);`);
+    check(who.logs[0] === "com.example.app 1.0.0" && who.logs[1] === "com.example.app", `it's told which app runs it, and can't change that (${who.logs})`);
     b.e.command(7, "go");
     check(b.calls.length === 1 && b.calls[0].method === "design.list" && b.calls[0].args[0].selected === true, "a call arrives with its arguments");
     b.e.answer(b.calls[0].id, true, "[1,2,3]", true);

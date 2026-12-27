@@ -3,9 +3,9 @@
 // re-rendered once, when editing ends; emptying it deletes the text. Font, size and spacing
 // are on the "A" badge by the selected text (TextBadge.tsx; they apply to the whole text).
 import { t } from "../lib/i18n";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { patchText, syncTextSize } from "../lib/actions";
-import { columnsRightToLeft } from "../lib/actions/text";
+import { columnsRightToLeft, newestWords } from "../lib/actions/text";
 import { itemBox, unionBox, uprightText } from "../lib/geom";
 import { commit, getState, setState, useStore } from "../lib/store";
 import type { VectorItem } from "../lib/types";
@@ -21,7 +21,8 @@ export function TextInPlace({ view }: { view: View }) {
 
 function Editor({ it, view }: { it: VectorItem; view: View }) {
   const spec = it.text!;
-  const [text, setText] = useState(spec.content);
+  // (an edit just finished may still be being drawn: its words, not the ones before)
+  const [text, setText] = useState(() => newestWords(it.id, spec.content));
   const ta = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const latest = useRef(text);
@@ -34,7 +35,7 @@ function Editor({ it, view }: { it: VectorItem; view: View }) {
     done.current = true;
     const text = latest.current;
     if (getState().textEditId === it.id) setState({ textEditId: null });
-    if (text === latestSpec.current.content) return;
+    if (text === latestSpec.current.content && newestWords(it.id, text) === text) return;
     if (!text.trim()) {
       // nothing left: the text goes
       const d = getState().doc;
@@ -57,8 +58,10 @@ function Editor({ it, view }: { it: VectorItem; view: View }) {
   useEffect(() => () => { if (!done.current) finish(); }, []);
 
   // a turned text: the box sits over the upright text and is turned the same way about the same point
-  const up = uprightText(it);
-  const b = unionBox([{ ...it, paths: up.paths }]) ?? itemBox(it);
+  const { up, b } = useMemo(() => {
+    const up = uprightText(it);
+    return { up, b: unionBox([{ ...it, paths: up.paths }]) ?? itemBox(it) };
+  }, [it]);
   const fontPx = Math.max(6, spec.size * view.scale);
   const lines = text.split("\n");
   const css = `${spec.italic ? "italic " : ""}${spec.bold ? 700 : 400} ${fontPx}px "${spec.font}", sans-serif`;

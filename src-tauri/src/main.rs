@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod aliencell;
+mod awake;
 mod wecreat;
 mod connlog;
 mod maker_job;
@@ -28,7 +29,9 @@ mod mcp;
 mod updater;
 mod store_app;
 mod device_index;
-mod plugin_key;
+mod computer_id;
+// the plugin registry, or what stands in for it (build.rs)
+include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 mod net_camera;
 mod plugin_net;
 mod secrets;
@@ -212,11 +215,18 @@ async fn trace_centerline(state: State<'_, AppState>, image_id: String, x: f64, 
 
 /// Trace a PNG rendered by the UI (used for text → vector outlines).
 #[tauri::command]
-fn trace_png(data: String, x: f64, y: f64, w: f64, h: f64, threshold: f32) -> R<Vec<Path>> {
-    let img = raster::decode_gray(&b64(&data)?)?;
-    let (sx, sy) = (w / img.w as f64, h / img.h as f64);
-    // text only: straightened by the pixel, however small the text (0.02 mm is several pixels of a 3 mm letter)
-    Ok(trace::trace(&img.data, img.w, img.h, threshold, 0.6, |px, py| Pt::new(x + px * sx, y + py * sy)))
+async fn trace_png(data: String, x: f64, y: f64, w: f64, h: f64, threshold: f32, tolerance: f64) -> R<Vec<Path>> {
+    // off the main thread: a paragraph takes a moment, and the window stood still for it (PiLight#226)
+    tauri::async_runtime::spawn_blocking(move || {
+        let img = raster::decode_gray(&b64(&data)?)?;
+        let (sx, sy) = (w / img.w as f64, h / img.h as f64);
+        // text only: straightened by the pixel, however small the text (0.02 mm is several pixels of a 3 mm letter)
+        let raw = trace::trace(&img.data, img.w, img.h, threshold, 0.6, |px, py| Pt::new(x + px * sx, y + py * sy));
+        // and curves through it, here rather than over to the page and back
+        Ok(pilight_core::fit::fit_paths(&raw, pilight_core::fit::FitOptions { tolerance, corner_angle: 45.0 }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Number of pages in a PDF / AI file.
@@ -393,7 +403,7 @@ fn set_plugin_menu(app: tauri::AppHandle, items: Vec<menu::PluginItem>, icons: s
 /// The interface language's text (English → translation) for the native menus and the View ▸ Language
 /// choices (id, label, ticked; id "-" is a separator); rebuilds the menus.
 #[tauri::command]
-fn set_language(app: tauri::AppHandle, strings: std::collections::HashMap<String, String>, menu: Vec<(String, String, bool)>) {
+fn set_language(app: tauri::AppHandle, strings: std::collections::HashMap<String, String>, menu: Vec<(String, String, bool, String)>) {
     *menu::STRINGS.lock().unwrap() = Some(strings);
     *menu::LANG_MENU.lock().unwrap() = menu;
     if let Ok(m) = menu::build(&app) {
@@ -1839,6 +1849,7 @@ fn main() {
         )
         .setup(|app| {
             migrate_old_data(app.handle());
+            registry::set_app(&app.config().identifier);
             create_main_window(app.handle())?;
             // the connection log sees the xTool clients' traffic and everything shown in the Console
             xtool::trace::set(|dir, text| connlog::line(dir, text));
@@ -2003,11 +2014,12 @@ fn main() {
             set_recent_files,
             set_plugin_menu,
             appdata_remove,
-            plugin_key::plugin_open,
-            plugin_key::plugin_answer,
-            plugin_key::plugin_has_list,
-            plugin_key::plugin_list,
-            plugin_key::plugin_fetch,
+            registry::plugin_open,
+            registry::plugin_answer,
+            computer_id::plugin_computer,
+            registry::plugin_has_list,
+            registry::plugin_list,
+            registry::plugin_fetch,
             set_custom_keys,
             set_shortcut_style,
             set_language,

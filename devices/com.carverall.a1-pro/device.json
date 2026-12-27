@@ -1,0 +1,14 @@
+{
+  "pidev": 1,
+  "id": "com.carverall.a1-pro",
+  "version": "1.0.0",
+  "manufacturer": "Carverall",
+  "model": "A1 Pro",
+  "author": "PiLight",
+  "app": "CutLabX",
+  "about": "GRBL laser. PiLight reads its work area from the laser when it connects. Its built-in camera hasn't been tried with PiLight.",
+  "verified": true,
+  "laser": { "kind": "diode", "motion": "gantry", "watts": [10], "workArea": { "x": 100, "y": 100 } },
+  "driver": { "id": "grbl" },
+  "connect": { "start": "usb", "usb": {} }
+}

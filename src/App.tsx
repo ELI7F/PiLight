@@ -72,7 +72,7 @@ import { initSimLink } from "./lib/simLink";
 import { watchFirstJobs } from "./lib/verifyLaser";
 import { autoConnect, connectionClosed, setMaterialHeight } from "./lib/actions";
 import { measured as pluginsMeasured } from "./lib/plugins/steps";
-import { toolsFrom, usePlugins } from "./lib/plugins/host";
+import { getPlugins, toolsFrom, usePlugins } from "./lib/plugins/host";
 import { PluginIcon } from "./ui/PluginsDialog";
 import { showFieldMenu } from "./ui/contextMenu";
 
@@ -144,7 +144,7 @@ export default function App() {
       api.presets().then((list) => {
         const ms = machineList(list);
         setState({ machines: ms, machine: getState().machine ?? ms.find((m) => m.id === lastMachineId()) ?? ms[0] ?? null });
-        import("@tauri-apps/api/app").then((a) => a.getVersion()).then(loadPlugins).catch((e) => console.warn("plugins", e));
+        import("@tauri-apps/api/app").then((a) => Promise.all([a.getVersion(), a.getIdentifier()])).then(([version, id]) => loadPlugins(version, id)).catch((e) => console.warn("plugins", e));
         // laser devices the user installed join the list; then lasers set up from devices take newer versions' values
         import("./lib/pidev/installed").then(async (d) => { await d.loadInstalledDevices(); d.updateLasersFromDevices(); }).catch(() => {});
         // machines are known now, so a recovered project can pick its own
@@ -289,7 +289,8 @@ export default function App() {
       // a plugin file goes to the Plugins window, which asks before anything is installed
       const plugins = e.payload.paths.filter(isPluginFile);
       if (plugins.length) {
-        if (!getState().pluginsOpen && document.querySelector(".modal-back")) showToast(t("Close the open window first, then drop the plugin again."), "error");
+        if (!getPlugins().developer) showToast(t("Plugin files can only be loaded in Developer Mode, which is for writing and testing plugins."), "error");
+        else if (!getState().pluginsOpen && document.querySelector(".modal-back")) showToast(t("Close the open window first, then drop the plugin again."), "error");
         else setState((s) => ({ pluginsOpen: true, pluginFiles: [...s.pluginFiles, ...plugins] }));
       }
       for (const p of e.payload.paths) if (!isPluginFile(p)) await importFile(p);

@@ -36,8 +36,9 @@ export interface Hooks {
   step(run: number, json: string, error: string | null, pixels: Uint8Array | null): void;
 }
 
-/** What it's told about itself and PiLight */
-export interface Info { id: string; name: string; version: string; pilight: string }
+/** What it's told about itself and PiLight; `app`: the ID of the app running it, which one made from PiLight's code
+ *  under another name has changed */
+export interface Info { id: string; name: string; version: string; pilight: string; app: string }
 
 /** the biggest picture it can give back, bytes, and how many it can have on their way at a time */
 const MOST_ON_WAY = 4;

@@ -11,6 +11,7 @@ import { ownIds, addTab, defaultDoc, freshTab, getState, holdTab, inTab, makeLay
 import { goToTab, tabForOpening, tabLabels, type TabLabel } from "../tabs";
 import type { Doc, ImageItem } from "../types";
 import { cacheImage, imageCache } from "./importing";
+import { textsDrawn } from "./text";
 import { isLightBurnFile, openLightBurn } from "./lightburn";
 import { addRecent, dropRecent } from "../recent";
 import { designName } from "../projectName";
@@ -48,6 +49,7 @@ export async function saveProject(as = false): Promise<boolean> {
     path = await save({ filters: [{ name: "PiLight Project", extensions: ["pilight"] }], defaultPath: `${designName(getState()) ?? "Untitled"}.pilight` });
     if (!path) return false;
   }
+  await textsDrawn(); // words just typed
   await api.writeText(path, JSON.stringify(projectFile()));
   setState({ projectPath: path, projectName: null, dirty: false });
   addRecent(path);

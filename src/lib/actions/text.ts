@@ -5,7 +5,7 @@ import { getPrefs, setPrefs } from "../prefs";
 import { api } from "../api";
 import { itemBox, turnPaths, unionBox, uprightText } from "../geom";
 import { mapNode } from "../bezier";
-import { addItems, commit, getState, layerFor, newId, preview, selectedItems, setState, subscribeStore, toast, updateItems } from "../store";
+import { addItems, commit, getState, inTab, layerFor, newId, preview, selectedItems, setState, subscribeStore, toast, updateItems } from "../store";
 import { followPaths, guideOf, isPathText, keptShape, pathItem, type PathText } from "../pathText";
 import { inkRoom, layoutOnPath, layoutText, type Glyph, type Ink } from "../textPath";
 import { advance, defaultVars, expand } from "../variableText";
@@ -32,8 +32,33 @@ export function densityFor(size: number, px: number, w: number, h: number) {
   return k >= 1 ? px : Math.min(px, Math.max(Math.min(40, textDensity(size)), px * k * 0.98));
 }
 
-/** Curves through a traced text. A little over a pixel of tolerance: less follows the pixels' steps, more rounds the letters. */
-const smoothText = (raw: Path[], pxPerMm: number) => api.fitCurves(raw, 1.25 / pxPerMm, 45).catch(() => raw);
+/** The outlines of what's drawn on a canvas, whose top left corner is at (x, y) mm. Curves with a little over a pixel of
+ *  tolerance: less follows the pixels' steps, more rounds the letters. */
+async function traced(c: HTMLCanvasElement, x: number, y: number, pxPerMm: number): Promise<Path[]> {
+  const data = c.toDataURL("image/png");
+  // a picture the computer has no room for comes out empty: say so, rather than lose the text
+  if (!data.startsWith("data:image/png")) throw new Error(tr("This text is too large to draw."));
+  return api.tracePng(data, x, y, c.width / pxPerMm, c.height / pxPerMm, 1.25 / pxPerMm);
+}
+
+const movePaths = (paths: Path[], dx: number, dy: number): Path[] => {
+  const by = (q: { x: number; y: number }) => ({ x: q.x + dx, y: q.y + dy });
+  return paths.map((p) => ({ ...p, pts: p.pts.map(by), ...(p.nodes ? { nodes: p.nodes.map((n) => mapNode(n, by)) } : {}) }));
+};
+
+/** Lines of text already drawn, by font, size and words, each from its own top left: changing a word in a paragraph draws
+ *  one line again, not all of them (PiLight#226). The oldest go first. */
+const lineCache = new Map<string, Promise<Path[]>>();
+const LINES_KEPT = 400;
+function cachedLine(key: string, draw: () => Promise<Path[]>): Promise<Path[]> {
+  const had = lineCache.get(key);
+  lineCache.delete(key);
+  const p = had ?? draw();
+  lineCache.set(key, p);
+  if (!had) p.catch(() => { if (lineCache.get(key) === p) lineCache.delete(key); });
+  if (lineCache.size > LINES_KEPT) lineCache.delete(lineCache.keys().next().value!);
+  return p;
+}
 
 const inkOf = (m: TextMetrics): Ink => ({ left: m.actualBoundingBoxLeft, right: m.actualBoundingBoxRight, ascent: m.actualBoundingBoxAscent, descent: m.actualBoundingBoxDescent });
 
@@ -78,8 +103,7 @@ async function glyphsFor(spec: TextSpec): Promise<Glyph[]> {
       gx.font = font;
       gx.textBaseline = "alphabetic";
       gx.fillText(ch, room.x, room.y + above);
-      const raw = await api.tracePng(gc.toDataURL("image/png"), -room.x / pxPerMm, -(room.y + above) / pxPerMm, gc.width / pxPerMm, gc.height / pxPerMm, 0.5);
-      const paths = await smoothText(raw, pxPerMm);
+      const paths = await traced(gc, -room.x / pxPerMm, -(room.y + above) / pxPerMm, pxPerMm);
       g = { advance: 0, paths };
       glyphCache.set(key, g);
     }
@@ -121,24 +145,45 @@ async function horizontalPaths(spec: TextSpec, x: number, y: number, pxPerMm = t
     fontPx * 0.1,
   );
   const less = densityFor(spec.size, pxPerMm, room.w, room.h);
-  if (less < pxPerMm) return horizontalPaths(spec, x, y, less);
-  c.width = room.w;
-  c.height = room.h;
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "#000";
-  ctx.font = font;
-  ctx.textBaseline = "top";
-  for (const l of lay.lines) {
-    if (!l.chars.length) continue;
-    // whole lines keep the font's own kerning exactly; with letter spacing, place character by character
-    if (plain) ctx.fillText(l.chars.join(""), room.x + l.xs[0], room.y + l.y);
-    else l.chars.forEach((ch, i) => ctx.fillText(ch, room.x + l.xs[i], room.y + l.y));
-  }
-  const data = c.toDataURL("image/png");
-  const wMm = c.width / pxPerMm, hMm = c.height / pxPerMm;
-  const raw = await api.tracePng(data, x - room.x / pxPerMm, y - room.y / pxPerMm, wMm, hMm, 0.5);
-  return smoothText(raw, pxPerMm);
+  // (in steps of 10 px per mm, so typing on doesn't change how every line is drawn)
+  if (less < pxPerMm) return horizontalPaths(spec, x, y, less > 40 ? Math.max(40, Math.floor(less / 10) * 10) : less);
+  /** Lines `ls` on a canvas with the text's own (0, 0) at (ox, oy) in `w` × `h` pixels */
+  const draw = (ls: typeof lay.lines, w: number, h: number, ox: number, oy: number) => {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const g = cv.getContext("2d")!;
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#000";
+    g.font = font;
+    g.textBaseline = "top";
+    for (const l of ls) {
+      if (!l.chars.length) continue;
+      // whole lines keep the font's own kerning exactly; with letter spacing, place character by character
+      if (plain) g.fillText(l.chars.join(""), ox + l.xs[0], oy + l.y);
+      else l.chars.forEach((ch, i) => g.fillText(ch, ox + l.xs[i], oy + l.y));
+    }
+    return cv;
+  };
+  const inks = lay.lines.filter((l) => l.chars.length).map((l) => {
+    const at = plain ? [{ ink: inkOf(ctx.measureText(l.chars.join(""))), x: l.xs[0], y: l.y }] : l.chars.map((ch, i) => ({ ink: inkOf(ctx.measureText(ch)), x: l.xs[i], y: l.y }));
+    return { l, at, top: Math.min(...at.map((a) => a.y - a.ink.ascent)), bottom: Math.max(...at.map((a) => a.y + a.ink.descent)) };
+  });
+  // each line by itself, unless letters reach into the next one: those are drawn together, so they join up
+  const apart = inks.length > 1 && inks.every((k, i) => i === 0 || k.top > inks[i - 1].bottom + 2);
+  if (!apart) return traced(draw(lay.lines, room.w, room.h, room.x, room.y), x - room.x / pxPerMm, y - room.y / pxPerMm, pxPerMm);
+  const drawn = await Promise.all(inks.map(({ l, at }) => {
+    const words = l.chars.join("");
+    const x0 = l.xs[0];
+    return cachedLine(`${font}|${pxPerMm}|${spec.letterSpacing ?? 0}|${words}`, () => {
+      const own = { ...l, xs: l.xs.map((v) => v - x0), y: 0 };
+      const long = Math.max(...l.xs) - x0 + ctx.measureText(plain ? words : l.chars[l.chars.length - 1]).width;
+      const rm = inkRoom(at.map((a) => ({ ...a, x: a.x - x0, y: 0 })), pad, Math.ceil(long + pad * 2), Math.ceil(fontPx * 1.3 + pad * 2), fontPx * 0.1);
+      return traced(draw([own], rm.w, rm.h, rm.x, rm.y), -rm.x / pxPerMm, -rm.y / pxPerMm, pxPerMm);
+    });
+  }));
+  return drawn.flatMap((ps, i) => movePaths(ps, x + inks[i].l.xs[0] / pxPerMm, y + inks[i].l.y / pxPerMm));
 }
 
 /**
@@ -187,8 +232,7 @@ async function verticalPaths(spec: TextSpec, x: number, y: number, pxPerMm = tex
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   for (const a of at) ctx.fillText(a.ch, room.x + a.x, room.y + a.y);
-  const raw = await api.tracePng(c.toDataURL("image/png"), x - room.x / pxPerMm, y - room.y / pxPerMm, c.width / pxPerMm, c.height / pxPerMm, 0.5);
-  return smoothText(raw, pxPerMm);
+  return traced(c, x - room.x / pxPerMm, y - room.y / pxPerMm, pxPerMm);
 }
 
 /** How a new text looks: as the last text that was changed or picked to type in (the user, 2026-12-21, #122), kept
@@ -239,7 +283,9 @@ export async function syncTextSize(id: string) {
   const it = getState().doc.items.find((i) => i.id === id);
   if (!it || it.kind !== "vector" || !it.text || it.text.onPath) return;
   const t = it.text;
-  const F = (await textToPaths(t, 0, 0)).flatMap((p) => p.pts);
+  const F = (await textToPaths(t, 0, 0).catch(() => [])).flatMap((p) => p.pts);
+  // typed in, moved or undone meanwhile: these are the old words
+  if (wanted.has(id) || getState().doc.items.find((i) => i.id === id) !== it) return;
   const C = it.paths.flatMap((p) => p.pts);
   if (F.length < 2 || F.length !== C.length) return;
   // the point furthest from the first gives the steadiest angle and scale
@@ -264,31 +310,75 @@ export async function syncTextSize(id: string) {
 
 /** The newest settings asked for each text, while its re-render is still under way. */
 const wanted = new Map<string, TextSpec>();
+/** Words that couldn't be drawn, by text: they're there again when it's next opened. */
+const undrawn = new Map<string, string>();
+const drawing = new Set<Promise<void>>();
 
-/** Change some of a text's settings, on top of the newest ones (words just typed may still be re-rendering). */
-export function patchText(id: string, patch: Partial<TextSpec>) {
+/** The words to show when a text is opened for typing: the newest, also while they're still being drawn. */
+export const newestWords = (id: string, now: string) => undrawn.get(id) ?? wanted.get(id)?.content ?? now;
+
+/** Every change to a text is in the design (Save, Start and Frame wait for this: it takes a moment after typing). */
+export async function textsDrawn() {
+  while (drawing.size) await Promise.allSettled([...drawing]);
+}
+
+/** Change some of a text's settings, on top of the newest ones (words just typed may still be re-rendering). Says so if
+ *  the text can't be drawn. */
+export async function patchText(id: string, patch: Partial<TextSpec>) {
   const it = getState().doc.items.find((i) => i.id === id);
   const cur = wanted.get(id) ?? (it?.kind === "vector" ? it.text : undefined);
   if (!cur) return;
   const next = { ...cur, ...patch };
   if (!("content" in patch) && !("onPath" in patch)) rememberTextLook(next);
-  return editText(id, next);
+  try {
+    await editText(id, next);
+  } catch (e) {
+    if (patch.content !== undefined) undrawn.set(id, patch.content);
+    toast(tr("The text couldn't be changed: {v}", { v: e instanceof Error ? e.message : String(e) }), "error");
+  }
 }
 
 export async function editText(id: string, spec: TextSpec) {
   wanted.set(id, spec);
+  undrawn.delete(id);
+  const work = renderText(id, spec);
+  drawing.add(work);
   try {
-    await renderText(id, spec);
+    await work;
   } finally {
+    drawing.delete(work);
     if (wanted.get(id) === spec) wanted.delete(id);
   }
 }
 
+/** The text `id`, on the page in front or another one (it may have been left while the text was drawn) */
+function textNow(id: string): VectorItem | undefined {
+  const s = getState();
+  const all = [s.doc.items, ...s.pages.filter((p) => p.id !== s.pageId).map((p) => p.doc.items)];
+  for (const items of all) {
+    const it = items.find((i) => i.id === id);
+    if (it) return it.kind === "vector" ? it : undefined;
+  }
+}
+
 async function renderText(id: string, spec: TextSpec) {
-  const it = getState().doc.items.find((i) => i.id === id);
-  if (!it || it.kind !== "vector") return;
-  const now = await rendered(it, spec);
-  updateItems([id], (o) => ({ ...(o as VectorItem), ...now }));
+  const tab = getState().tabId; // (another tab may be in front by the time it's drawn)
+  let it = textNow(id);
+  for (let tries = 0; it; tries++) {
+    const now = await rendered(it, spec);
+    if (wanted.get(id) !== spec) return; // changed again meanwhile: that one draws it
+    const cur = inTab(tab, () => textNow(id));
+    // moved or resized while it was drawn: once more, from where it is now
+    if (cur && cur !== it && tries < 3) { it = cur; continue; }
+    if (!cur) return;
+    const next = (o: Item) => (o.id === id ? { ...(o as VectorItem), ...now } : o);
+    inTab(tab, () => {
+      const s = getState();
+      if (s.doc.items.some((i) => i.id === id)) return updateItems([id], next);
+      setState({ pages: s.pages.map((p) => (p.id !== s.pageId && p.doc.items.some((i) => i.id === id) ? { ...p, doc: { ...p.doc, items: p.doc.items.map(next) } } : p)), dirty: true });
+    });
+    return;
+  }
 }
 
 /** The text shown in a font that isn't picked yet: the text as it was, and as it's shown */
@@ -346,7 +436,7 @@ export function keepAnchor(paths: Path[], before: BBox, spec: TextSpec): Path[] 
   // (columns right to left hold the right edge)
   const dx = vert ? (columnsRightToLeft(spec.content) ? before.maxX - nb.maxX : before.minX - nb.minX) : along(before.minX, before.maxX, nb.minX, nb.maxX);
   const dy = vert ? along(before.minY, before.maxY, nb.minY, nb.maxY) : before.minY - nb.minY;
-  return paths.map((p) => ({ ...p, pts: p.pts.map((q) => ({ x: q.x + dx, y: q.y + dy })), ...(p.nodes ? { nodes: p.nodes.map((n) => mapNode(n, (q) => ({ x: q.x + dx, y: q.y + dy }))) } : {}) }));
+  return movePaths(paths, dx, dy);
 }
 
 // ---------------------------------------------------------------- QR codes / barcodes

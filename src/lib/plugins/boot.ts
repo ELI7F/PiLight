@@ -37,7 +37,7 @@ export const BOOT = `(function (hostCall, hostLog, hostDone, hostStep, hostNativ
   const log = (kind) => (...a) => hostLog(kind, a.map(show).join(" "));
   const wants = (f) => { if (typeof f !== "function") throw new TypeError("Give a function to run."); };
   const pilight = {
-    api: info.api, version: info.pilight, plugin: { id: info.id, name: info.name, version: info.version },
+    api: info.api, version: info.pilight, app: { id: info.app }, plugin: { id: info.id, name: info.name, version: info.version },
     commands: { on(name, f) { wants(f); commands.set(String(name), f); } },
     // a panel: draw(values) says what's under its fields, press(button, values) runs when a button is pressed
     panels: {

@@ -1,11 +1,11 @@
 {
   "pidev": 1,
   "id": "com.sculpfun.v12",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manufacturer": "Sculpfun",
   "model": "V12",
   "author": "PiLight",
-  "about": "UV galvo on a BSL card. Not tried with PiLight yet: frame first to check nothing comes out mirrored, then start low, on scrap.",
+  "about": "UV galvo on a BSL card. Run Tools ▸ Calibrate Laser… once to get sizes exact.",
   "laser": {
     "kind": "uv",
     "motion": "galvo",
@@ -39,6 +39,7 @@
       "id": "200",
       "label": "200 mm lens",
       "default": true,
+      "verified": true,
       "set": {
         "laser.workArea": {
           "x": 200,
@@ -49,6 +50,7 @@
     {
       "id": "70",
       "label": "70 mm lens",
+      "about": "UV galvo on a BSL card. It works with the 200 mm lens; this lens hasn't been tried with PiLight yet: frame first to check nothing comes out mirrored, then start low, on scrap. Run Tools ▸ Calibrate Laser… once to get sizes exact.",
       "set": {
         "laser.workArea": {
           "x": 70,

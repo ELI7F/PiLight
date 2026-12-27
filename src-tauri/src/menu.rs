@@ -81,8 +81,8 @@ const LIGHTBURN_KEYS: &[(&str, Option<&str>)] = &[
 pub static STRINGS: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
 
 /// A menu label in the interface language (`npm run i18n` collects every `tr("…")` for the language files).
-/// View ▸ Language: (id, label, ticked) per choice, sent by the interface (`set_language`); empty until then.
-pub static LANG_MENU: std::sync::Mutex<Vec<(String, String, bool)>> = std::sync::Mutex::new(Vec::new());
+/// The 🌐 menu: (id, label, ticked, the language whose flag it shows) per choice, sent by the interface (`set_language`); empty until then.
+pub static LANG_MENU: std::sync::Mutex<Vec<(String, String, bool, String)>> = std::sync::Mutex::new(Vec::new());
 
 /// File ▸ Open Recent: the projects' names, newest first, sent by the interface (`set_recent_files`).
 pub static RECENT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -350,8 +350,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         None
     } else {
         let mut sub = SubmenuBuilder::new(app, "\u{2003}🌐");
-        for (id, label, on) in &langs {
-            sub = if id == "-" { sub.separator() } else { sub.item(&CheckMenuItemBuilder::with_id(id, label).checked(*on).build(app)?) };
+        for (id, label, on, flag) in &langs {
+            sub = if id == "-" {
+                sub.separator()
+            } else if let Some((px, w, h)) = crate::icons::flag(flag, 36) {
+                // an item with a picture can't have the menu's own tick
+                let label = if *on { format!("✓ {label}") } else { label.clone() };
+                sub.item(&IconMenuItemBuilder::with_id(id, label).icon(Image::new_owned(px, w, h)).build(app)?)
+            } else {
+                sub.item(&CheckMenuItemBuilder::with_id(id, label).checked(*on).build(app)?)
+            };
         }
         Some(sub.build()?)
     };

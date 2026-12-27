@@ -5,12 +5,14 @@ other language is one file in `src/locales/`:
 
 | File | Language |
 |---|---|
+| `cs.json` | Čeština |
 | `de.json` | Deutsch |
 | `es.json` | Español |
 | `fr.json` | Français |
 | `he.json` | עברית |
 | `it.json` | Italiano |
 | `ru.json` | Русский |
+| `uk.json` | Українська |
 | `zh-CN.json` | 简体中文 (Simplified Chinese) |
 
 Pick a language in the **🌐** menu at the end of the menu bar (right of Help). Each one shows how much is translated (for example "Deutsch (40 %)"); text
@@ -22,9 +24,11 @@ if it's one of the languages above, and English otherwise.
 
 ## Translating
 
-All seven languages have a complete first translation (Italian 2026-12-18; German, Spanish, French and Chinese
-2026-12-19; Russian 2026-12-23; Hebrew 2026-12-26), written by an AI
-assistant from the English. They haven't been checked by a native speaker yet:
+All nine languages have a complete first translation. Most of the Czech (2026-12-27) comes from LaserDog by
+VileDog Labs; an AI assistant wrote the rest of it, about one text in seven. The Ukrainian (2026-12-27) started from
+LaserDog too; an AI assistant corrected about two thirds of it and wrote what was missing. It and the others (Italian 2026-12-18; German,
+Spanish, French and Chinese 2026-12-19; Russian 2026-12-23; Hebrew 2026-12-26) were written by an AI assistant from the English and
+haven't been checked by a native speaker yet:
 corrections are the most useful help right now, especially laser terms (cut,
 engrave, score, kerf, lead-in, overcut, air assist, frame…).
 
@@ -68,6 +72,8 @@ which `t()` already calls.
 
 - Every piece of interface text goes through `t("English text")` from
   `src/lib/i18n.ts`; the Rust menus use `tr("…")` (`src-tauri/src/menu.rs`).
+- A new language also needs its flag for the 🌐 menu: `flag_svg` in `src-tauri/src/icons.rs`. A test checks that
+  every language has one.
 - Only a plain string literal inside `t(…)`: not `t(someVariable)`, not
   `` t(`…${x}…`) ``. Use placeholders: `t("Saved {name}", { name })`, and keep the
   whole sentence in one piece. The same English with two meanings (Cut: the Edit
@@ -82,5 +88,5 @@ which `t()` already calls.
   or `i18n.ts`: they run before the language is read.
 - Numbers and dates: use `Intl` with `language()` from i18n.ts.
 - Ready for translating (2026-12-18): the native menus, toolbars, panels, the design canvas, and the dialogs, wizards
-  and messages made in TypeScript. Messages from the Rust side and the help pages are still English-only. All seven
+  and messages made in TypeScript. Messages from the Rust side and the help pages are still English-only. All nine
   languages cover all of it.

@@ -1,7 +1,7 @@
 // Feature plugins, on PiLight's side: which are installed and on, starting each in its own sandbox when it's needed,
 // passing its requests to the gate (gate.ts), telling it what happens (events.ts), and ending it if it misbehaves.
 // Unsigned ones run in any build (the user, 2026-12-25), after a warning when they're installed; signed ones only in
-// official builds (plugin_key.rs).
+// official builds (registry_stub.rs says how).
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
@@ -68,6 +68,10 @@ interface State {
   form: OpenForm | null;
   /** none run for now: the user started PiLight without them, or it froze right after they started */
   paused: "asked" | "trouble" | null;
+  /** Developer Mode: plugin files made for this computer can be loaded */
+  developer: boolean;
+  /** this computer's ID (computer_id.rs), "" if it couldn't be read */
+  computer: string;
   /** this build has a list of plugins to look in, and the list once it's been read */
   hasList: boolean;
   list: PluginList | null;
@@ -75,7 +79,7 @@ interface State {
   blocked: Block[];
 }
 
-let state: State = { plugins: [], form: null, paused: null, hasList: false, list: null, blocked: [] };
+let state: State = { plugins: [], form: null, paused: null, developer: false, computer: "", hasList: false, list: null, blocked: [] };
 const subs = new Set<() => void>();
 const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
 const patch = (id: string, p: Partial<Plugin>) => set({ plugins: state.plugins.map((x) => (x.manifest.id === id ? { ...x, ...p } : x)) });
@@ -145,7 +149,7 @@ class Running implements Caller {
       w.onerror = (e) => this.end(e.message || t("It couldn't be started."));
       this.watch = window.setInterval(() => { if (this.owed.length && Date.now() > this.owed[0]) this.end(t("It stopped answering.")); }, 500);
       const { id, name, version } = this.p.manifest;
-      this.post({ do: "start", wasm: bytes, source: this.p.source, native: this.p.native, info: { id, name, version, pilight: APP_VERSION }, limits: LIMITS }, LIMITS.startMs + 5000);
+      this.post({ do: "start", wasm: bytes, source: this.p.source, native: this.p.native, info: { id, name, version, pilight: APP_VERSION, app: APP_ID }, limits: LIMITS }, LIMITS.startMs + 5000);
       this.waiting.splice(0).forEach((m) => this.send(m));
       patch(this.id, { running: true, ended: null });
     } catch (e) {
@@ -171,7 +175,7 @@ class Running implements Caller {
       // the next one's time starts now, not when it was sent
       if (this.owed.length) this.owed[0] = Math.min(this.owed[0], Date.now() + LIMITS.commandMs + GRACE);
     } else if (m.is === "asks") {
-      const answer = this.p.signed === null ? Promise.resolve("") : invoke<string>("plugin_answer", { key: this.p.signed, id: this.id, question: m.question }).catch(() => "");
+      const answer = this.p.signed === null ? Promise.resolve("") : invoke<string>("plugin_answer", { id: this.id, question: m.question }).catch(() => "");
       void answer.then((a) => this.worker?.postMessage({ do: "opened", answer: a } satisfies ToWorker));
     } else if (m.is === "log") note(this.id, m.kind, m.text);
     else if (m.is === "ended") this.end(m.why);
@@ -579,7 +583,7 @@ async function storePassword(id: string, panel: string, field: string, text: str
   } catch (e) { toast(String(e), "error"); }
 }
 
-let APP_VERSION = "";
+let APP_VERSION = "", APP_ID = "";
 const running = new Map<string, Running>();
 let watcher: ReturnType<typeof watch> | null = null;
 
@@ -606,9 +610,12 @@ export const panelValues = (p: Plugin, panel: string): Values => {
 };
 
 /** The plugins that run: the ones that are on, unless PiLight has turned them off */
-const runs = (s: State) => s.paused ? [] : s.plugins.filter((p) => p.on && !blockedIn(s, p));
+const runs = (s: State) => s.paused ? [] : s.plugins.filter((p) => p.on && forHere(s, p) && !blockedIn(s, p));
 /** Why PiLight has turned a plugin off, or null */
 export const blockedIn = (s: State, p: Package) => blockOf(s.blocked, p.manifest.id, p.manifest.version);
+/** A plugin runs if it came with PiLight, from its list (signed), or in a file made for this computer. So does a signed one
+ *  that's installed: its file was checked when it was loaded. */
+export const forHere = (s: State, p: Plugin) => p.included || p.signed !== null || p.manifest.computers.includes(s.computer);
 const active = () => runs(state);
 
 /** Whether a part of a plugin is there for the laser in front: what plugin.json says of it, and the lasers it chose itself.
@@ -817,15 +824,15 @@ export function layerShapes(p: Plugin, json: string, auto: boolean): Promise<unk
 
 const LIST = "plugins.json";
 const fileOf = (id: string) => `plugin-${id}.json`;
-const save = () => invoke("appdata_save", { name: LIST, json: JSON.stringify({ plugins: [...state.plugins.map((p) => ({ id: p.manifest.id, included: p.included || undefined, on: p.on, permissions: p.manifest.permissions, values: p.values, devices: p.devices, secrets: Object.fromEntries(Object.entries(p.secrets).filter(([f]) => !passing.has(`${p.manifest.id}/${f}`))), only: p.only ?? undefined })), ...closed.filter((x) => !find(x.id))] }, null, 1) }).catch((e) => toast(String(e), "error"));
+const save = () => invoke("appdata_save", { name: LIST, json: JSON.stringify({ developer: state.developer || undefined, plugins: [...state.plugins.map((p) => ({ id: p.manifest.id, included: p.included || undefined, on: p.on, permissions: p.manifest.permissions, values: p.values, devices: p.devices, secrets: Object.fromEntries(Object.entries(p.secrets).filter(([f]) => !passing.has(`${p.manifest.id}/${f}`))), only: p.only ?? undefined })), ...closed.filter((x) => !find(x.id))] }, null, 1) }).catch((e) => toast(String(e), "error"));
 /** in the list, but this PiLight couldn't read them (a signed one in a build without the keys, say): kept for one that can */
 let closed: { id: string }[] = [];
 const bytesOf = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 /** Read a plugin's file, signed or not. `checked`: its compiled code too. */
 async function openFile(b64: string, checked = false): Promise<Package> {
-  // "PIPLUG1", as base64 has it
-  if (!b64.startsWith("UElQTFVHM")) return readPackage(bytesOf(b64), checked);
+  // "PIHOME1", as base64 has it: from the registry, locked with this computer's key
+  if (!b64.startsWith("UElIT01FM")) return readPackage(bytesOf(b64), checked);
   const o = await invoke<{ key: string; id: string; version: string; b64: string }>("plugin_open", { b64 }).catch((e) => { throw new Error(String(e)); });
   const p = await readPackage(bytesOf(o.b64), checked);
   if (p.manifest.id !== o.id || p.manifest.version !== o.version) throw new Error(t("It isn't a plugin file ({error}).", { error: "id" }));
@@ -845,10 +852,11 @@ const readIncluded = async () => (await Promise.all(INCLUDED.map(async (url) => 
 const readOnly = (v: unknown) => { const l = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 100) : []; return l.length ? l : null; };
 
 /** At start, once the lasers are known (so they aren't told as new). */
-export async function loadPlugins(version: string) {
+export async function loadPlugins(version: string, app = "") {
   APP_VERSION = version;
+  APP_ID = app;
   const raw = await invoke<string>("appdata_load", { name: LIST }).catch(() => "");
-  let v: { plugins?: unknown } = {};
+  let v: { plugins?: unknown; developer?: unknown } = {};
   try { v = JSON.parse(raw || "{}"); } catch { /* none, then */ }
   const plugins: Plugin[] = [], own = await readIncluded();
   closed = [];
@@ -879,7 +887,7 @@ export async function loadPlugins(version: string) {
     seenNumber = Number(seen.number) || 0;
     set({ blocked: readBlocked(seen.blocked) });
   } catch { /* none seen yet */ }
-  set({ paused: await whyWithout(), plugins, hasList: await invoke<boolean>("plugin_has_list").then((x) => x === true, () => false) });
+  set({ paused: await whyWithout(), plugins, developer: v.developer === true, computer: await computerId(), hasList: await invoke<boolean>("plugin_has_list").then((x) => x === true, () => false) });
   if (state.paused) toast(state.paused === "asked" ? t("PiLight started without plugins.") : t("PiLight stopped right after its plugins started last time, so they're off. Turn them on in the Plugins window."), state.paused === "asked" ? undefined : "error");
   else if (active().some((p) => !p.included)) await tryPlugins();
   settle();
@@ -937,7 +945,19 @@ export async function installPlugin(p: Package, b64: string, on = true) {
   await save();
 }
 let stamps = 0;
-export const readPluginFile = async (path: string) => { const b64 = await invoke<string>("read_file_b64", { path }); return { b64, ...(await openFile(b64, true)) }; };
+const computerId = () => invoke<string>("plugin_computer").then((x) => (typeof x === "string" ? x : ""), () => "");
+/** A plugin's file, for its author and whoever tests it: it has to name this computer, signed or not. Everyone else gets
+ *  plugins from PiLight's list (the user, 2026-12-27). */
+export async function readPluginFile(path: string) {
+  if (!state.developer) throw new Error(t("Plugin files can only be loaded in Developer Mode, which is for writing and testing plugins."));
+  const b64 = await invoke<string>("read_file_b64", { path }), p = await openFile(b64, true);
+  if (!state.computer || !p.manifest.computers.includes(state.computer)) throw new Error(t("{name} isn't made for this computer. Its author can add this computer's ID to it: {id}", { name: p.manifest.name, id: state.computer || "—" }));
+  return { b64, ...p };
+}
+export function setDeveloper(developer: boolean) {
+  set({ developer });
+  void save();
+}
 
 export function setPluginOn(id: string, on: boolean) {
   halt(id);

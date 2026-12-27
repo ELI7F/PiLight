@@ -367,6 +367,16 @@ impl MarlinSession {
                         for l in ["M114", "G21", "G90"] {
                             self.manual.push_front((l.into(), For::Quiet));
                         }
+                        // a board that didn't restart when the port opened may still have the beam on from a job whose
+                        // connection was lost, and would home with it (PiLight#230)
+                        let off: &[&str] = match self.how {
+                            Switch::Inline => &["M5 I", "M5"],
+                            Switch::OnOff => &["M5"],
+                            Switch::Fan => &["M107"],
+                        };
+                        for l in off {
+                            self.manual.push_front(((*l).into(), For::Quiet));
+                        }
                     }
                 }
                 return Next::Go;

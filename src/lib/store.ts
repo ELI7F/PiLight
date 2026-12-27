@@ -366,7 +366,7 @@ let state: AppState = {
   jobPageId: null,
   console: [],
   simSpeed: 10,
-  selectedOnly: false,
+  selectedOnly: (() => { try { return localStorage.getItem("pilight.selectedOnly") === "1"; } catch { return false; } })(),
   outputKey: "",
   pluginJob: "",
   frameMode: "box",
@@ -1011,6 +1011,11 @@ export function toast(text: string, kind: "info" | "error" = "info", ms = kind =
 
 export function log(m: ConsoleMsg) {
   setState((s) => ({ console: [...s.console.slice(-499), m] }));
+}
+
+export function setSelectedOnly(selectedOnly: boolean) {
+  try { localStorage.setItem("pilight.selectedOnly", selectedOnly ? "1" : "0"); } catch { /* ignore */ }
+  setState({ selectedOnly });
 }
 
 export function clearConsole() {

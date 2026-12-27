@@ -27,6 +27,9 @@ export default {
     }
     if (req.method !== "POST" || url.pathname !== "/report") return json({ error: "not found" }, 404);
     if (!req.headers.get("x-pilight")) return json({ error: "PiLight only" }, 400);
+    if (!fromPiLight(req.headers.get("x-pilight"), req.headers.get("x-pilight-app"))) {
+      return json({ error: "Support is only for PiLight, and this is a different app. If you'd like help, get PiLight at pilight.app and send your report from there." }, 403);
+    }
     if (env.LIMIT) {
       const { success } = await env.LIMIT.limit({ key: req.headers.get("cf-connecting-ip") ?? "?" });
       if (!success) return json({ error: "Too many reports from here just now. Try again in a minute." }, 429);
@@ -80,6 +83,17 @@ export default {
     }
   },
 };
+
+/** Apps built from PiLight's code under another name number their own versions and may still have this address.
+ *  PiLight after 1.2.0 sends its app id, which such an app has changed; the versions before that don't, so those are
+ *  told by number: every PiLight that sends reports is 0.25 or later. */
+export function fromPiLight(version, app) {
+  if (app) return app === "com.stevemakeseverything.pilight";
+  const [a, b, c] = String(version).replace(/^Recorder /, "").split(".").map((n) => parseInt(n, 10));
+  if (![a, b, c].every(Number.isInteger)) return false;
+  const n = a * 1e6 + b * 1e3 + c;
+  return n >= 25_000 && n <= 1_002_000;
+}
 
 async function file(env, r, log, recording, job) {
   const token = await installationToken(env);

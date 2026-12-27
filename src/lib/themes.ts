@@ -366,3 +366,11 @@ export function themeFileJson(t: Theme, name = `${t.name} (my copy)`): string {
 
 /** Read a CSS color variable (for canvases). */
 export const themeColor = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+
+/** Any CSS color as "#rrggbb": three.js can't read the themes' "hsl(40 20% 6%)" and would make it white. */
+export function cssHex(css: string): string {
+  const g = document.createElement("canvas").getContext("2d")!;
+  g.fillStyle = "#0b1524"; // stays if `css` isn't a color
+  g.fillStyle = css;
+  return g.fillStyle;
+}

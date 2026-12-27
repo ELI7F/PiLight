@@ -11,7 +11,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { dotAt, type SimFrame } from "../lib/simFrame";
 import { requestPreview, setSpeed, type SimSource } from "../lib/simLink";
 import { angleFor, aroundFraction, circumference, rotaryOn, surfaceFrom, turnAt } from "../lib/rotarySim";
-import { themeColor, useThemeSeq } from "../lib/themes";
+import { cssHex, themeColor, useThemeSeq } from "../lib/themes";
 import type { Machine } from "../lib/types";
 import appIcon from "../assets/app-icon.svg";
 import { ICON_BLUE } from "../lib/themes";
@@ -148,14 +148,6 @@ export function Sim3D({ src, shown }: { src: SimSource; shown: boolean }) {
   );
 }
 
-/** Any CSS color as "#rrggbb": three.js can't read the themes' "hsl(40 20% 6%)" and would make it white. */
-function hexColor(css: string): string {
-  const g = document.createElement("canvas").getContext("2d")!;
-  g.fillStyle = "#0b1524"; // stays if `css` isn't a color
-  g.fillStyle = css;
-  return g.fillStyle;
-}
-
 const darker = (hex: string) => `#${new THREE.Color(hex).multiplyScalar(0.6).getHexString()}`;
 
 function build(el: HTMLDivElement, src: SimSource, mat: SimMaterial) {
@@ -172,7 +164,7 @@ function build(el: HTMLDivElement, src: SimSource, mat: SimMaterial) {
 
   const scene = new THREE.Scene();
   // the room round the machine takes the theme's canvas color
-  const setBackdrop = () => { scene.background = new THREE.Color(hexColor(themeColor("canvas-bg"))); };
+  const setBackdrop = () => { scene.background = new THREE.Color(cssHex(themeColor("canvas-bg"))); };
   setBackdrop();
   const camera = new THREE.PerspectiveCamera(40, el.clientWidth / el.clientHeight, 1, big * 20);
   camera.position.set(big * 0.15, big * (galvo ? 1.6 : 0.95), big * (galvo ? 1.5 : 1.05));

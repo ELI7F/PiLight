@@ -1,4 +1,4 @@
-// PiLight's list of plugins (the Plugins window ▸ Browse), after plugin_key.rs has checked its signature: what's in it, and
+// PiLight's list of plugins (the Plugins window ▸ Browse), after the registry (registry_stub.rs) has checked its signature: what's in it, and
 // which plugins PiLight has turned off.
 import { newer } from "../pidev/load";
 import { cleanIcon, type PluginIcon } from "./icon";
