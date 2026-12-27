@@ -53,6 +53,14 @@ pub fn emit<R: Runtime, T: Serialize + Clone>(app: &AppHandle<R>, name: &str, da
 
 /// Send a laser event for connection `session` (a command that isn't on the session's thread).
 pub fn emit_for<R: Runtime, T: Serialize + Clone>(app: &AppHandle<R>, session: u64, name: &str, data: T) {
+    match name {
+        "laser-progress" => {
+            let running = serde_json::to_value(&data).is_ok_and(|v| v["running"] == true);
+            crate::awake::job(session, running);
+        }
+        "laser-closed" => crate::awake::job(session, false),
+        _ => {}
+    }
     let _ = app.emit(name, Tagged { session, data });
 }
 

@@ -1,6 +1,8 @@
 //! GRBL lasers (USB, network, the virtual laser): streaming G-code with flow control, status, alarms.
 
 use super::*;
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
 
 /// The GRBL plug-in's connect side (docs/PLUGINS.md §4.2): USB (serial) or the network, streamed with GRBL's flow
 /// control.
@@ -51,7 +53,15 @@ pub fn run_grbl<R: Runtime>(app: AppHandle<R>, link: Box<dyn Link>, machine: Mac
         silent_after: TELL_SILENT,
         overrides: None,
         last_jog: None,
+        beam_checked: false,
+        off_to_home: false,
+        lost: false,
+        state: String::new(),
     };
+    // its job was cut off when the connection was lost: the beam may be on this moment, and half a line waiting
+    if CUT_OFF.lock().is_ok_and(|mut c| c.remove(&s.machine.id)) {
+        s.reset_beam(&Host { app: &app, rx: &rx });
+    }
     super::run(&app, &rx, &mut s);
 }
 
@@ -102,7 +112,23 @@ struct Grbl {
     overrides: Option<[u32; 2]>,
     /// the last jog and when it was sent: a held arrow sends the same one many times a second
     last_jog: Option<(String, Instant)>,
+    /// the beam an earlier connection may have left on has been seen to
+    beam_checked: bool,
+    /// the beam was turned off for the homing that comes next
+    off_to_home: bool,
+    /// the connection was lost, not ended
+    lost: bool,
+    /// GRBL's state as last reported
+    state: String,
 }
+
+/// Lasers (`Machine::id`) whose connection was lost during a job. GRBL carries on with the lines it has, and then stands
+/// still with the beam as the last one left it, even while homing: Windows went to sleep during a job, and after
+/// reconnecting the laser burned all the way home (PiLight#230, 2026-12-27).
+static CUT_OFF: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Turns the beam off, and leaves no power for a later M3 or M4 to come on with.
+const BEAM_OFF: &str = "M5 S0";
 
 /// The same jog again within this time is a held arrow: the Console shows it once.
 const SAME_JOG: Duration = Duration::from_millis(400);
@@ -134,6 +160,16 @@ const STRAY_ROOM: usize = 4;
 const UNANSWERED: Duration = Duration::from_secs(20);
 
 impl Grbl {
+    /// Beam off at once, and nothing left of an earlier job: GRBL's reset, then unlocked as after Stop.
+    fn reset_beam<R: Runtime>(&mut self, h: &Host<R>) {
+        let _ = self.link.write_all(&[0x18]);
+        self.inflight.clear();
+        self.helps_asked = 0;
+        self.unlock_after_reset = true;
+        self.unlocking = None;
+        h.console("info", "Reset the laser: an earlier job may have left the beam on.".into());
+    }
+
     fn start<R: Runtime>(&mut self, h: &Host<R>, lines: Vec<String>, framing: bool) {
         // never in place of a running one: the rest of it would be lost, with its buffered lines still burning
         if self.prog.running {
@@ -144,6 +180,7 @@ impl Grbl {
         if self.overrides.is_some_and(|o| o != [100, 100]) {
             let _ = self.link.write_all(&PLAIN_SPEED_AND_POWER);
         }
+        self.beam_checked = true; // a job sets the beam itself
         self.job = lines.into_iter().map(|l| strip(&l)).filter(|l| !l.is_empty()).collect();
         self.job_idx = 0;
         self.prog = Progress { running: true, total: self.job.len(), ..Default::default() };
@@ -178,6 +215,7 @@ impl<R: Runtime> Session<R> for Grbl {
         self.job.clear();
         self.job_idx = 0;
         self.manual.clear();
+        self.off_to_home = false;
         self.inflight.clear();
         self.helps_asked = 0;
         if self.prog.running {
@@ -194,9 +232,17 @@ impl<R: Runtime> Session<R> for Grbl {
     fn close(&mut self, h: &Host<R>) {
         if self.prog.running {
             let _ = self.link.write_all(&[0x18]);
-            h.console("info", "Stopped the laser (soft reset).".into());
+            if !self.lost {
+                h.console("info", "Stopped the laser (soft reset).".into());
+            }
             // let the byte leave before the port closes
             std::thread::sleep(Duration::from_millis(100));
+            if self.lost {
+                if let (false, Ok(mut c)) = (self.machine.id.is_empty(), CUT_OFF.lock()) {
+                    c.insert(self.machine.id.clone());
+                }
+                h.alert("The connection to the laser was lost during the job. The beam may still be on: look at the laser now, and switch it off there if it is.".into());
+            }
         }
     }
 
@@ -212,8 +258,14 @@ impl<R: Runtime> Session<R> for Grbl {
             if used(&self.inflight) + l.len() + 1 > flow.rx_limit && !self.inflight.is_empty() {
                 break;
             }
+            // homing moves the head with the beam as it was left. Locked by an alarm, the beam is off and M5 is refused
+            if l.starts_with("$H") && !self.state.starts_with("Alarm") && !std::mem::replace(&mut self.off_to_home, true) {
+                self.manual.push_front(BEAM_OFF.into());
+                continue;
+            }
             let l = self.manual.pop_front().unwrap();
             if let Err(e) = self.link.write_all(format!("{l}\n").as_bytes()) {
+                self.lost = true;
                 h.console("error", format!("Connection lost: {e}"));
                 return Next::Quit;
             }
@@ -224,6 +276,7 @@ impl<R: Runtime> Session<R> for Grbl {
             self.last_jog = l.starts_with("$J=").then(|| (l.clone(), Instant::now()));
             self.helps_asked += usize::from(l.trim() == "$");
             if l.starts_with("$H") {
+                self.off_to_home = false;
                 self.silent_after = self.opened.elapsed() + HOMING;
             }
             self.inflight.push_back((l.len() + 1, None, Instant::now()));
@@ -234,6 +287,7 @@ impl<R: Runtime> Session<R> for Grbl {
                 break;
             }
             if let Err(e) = self.link.write_all(format!("{l}\n").as_bytes()) {
+                self.lost = true;
                 h.console("error", format!("Connection lost: {e}"));
                 return Next::Quit;
             }
@@ -245,6 +299,7 @@ impl<R: Runtime> Session<R> for Grbl {
         // ---- status polling
         if flow.poll_status && self.last_poll.elapsed() > Duration::from_millis(150) {
             if let Err(e) = self.link.write_all(b"?") {
+                self.lost = true;
                 h.console("error", format!("Connection lost: {e}"));
                 return Next::Quit;
             }
@@ -270,6 +325,7 @@ impl<R: Runtime> Session<R> for Grbl {
         match self.link.read(&mut buf) {
             Ok(n) => self.linebuf.extend_from_slice(&buf[..n]),
             Err(e) => {
+                self.lost = true;
                 h.console("error", format!("Connection lost: {e}"));
                 return Next::Quit;
             }
@@ -338,6 +394,7 @@ impl<R: Runtime> Session<R> for Grbl {
             } else if line.starts_with('<') {
                 if let Some(mut st) = parse_status(&line, &self.machine) {
                     self.answered = true;
+                    self.state = st.state.clone();
                     self.overrides = st.overrides.or(self.overrides);
                     st.overrides = self.overrides;
                     if let Some((sent, tries)) = self.unlocking {
@@ -358,7 +415,21 @@ impl<R: Runtime> Session<R> for Grbl {
                     } else if self.idle_since.is_none() {
                         self.idle_since = Some(Instant::now());
                     }
+                    // once, when it stands still: running, it may be at a job of its own (from a memory card)
+                    let on = st.s > 0.0;
+                    let still = !prog.running && matches!(st.state.as_str(), "Idle" | "Hold");
+                    if st.state.starts_with("Alarm") {
+                        self.beam_checked = true;
+                    }
                     crate::session::emit(&app, "laser-status", st);
+                    if still && !self.beam_checked {
+                        self.beam_checked = true;
+                        if on {
+                            self.reset_beam(h);
+                        } else if self.state == "Idle" {
+                            self.manual.push_front(BEAM_OFF.into());
+                        }
+                    }
                 }
             } else if line.starts_with("ALARM") {
                 h.console("error", format!("{line} — {}", grbl_alarm(&line)));

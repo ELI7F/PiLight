@@ -325,6 +325,15 @@ turns off its sub-layers. Hiding a layer on the canvas doesn't stop it burning: 
 To leave out the same part every time, put it on its own layer and turn that layer's output off. See
 [Layers](05-layers.md).
 
+## Sleep and lost connections
+
+While a job runs, PiLight keeps the computer from going to sleep by itself. Closing a laptop's lid or choosing Sleep
+still puts it to sleep, so don't do that during a job.
+
+> **Warning:** If the computer sleeps or the cable comes out during a job, PiLight can't stop the laser, and the beam
+> can stay on with the head still. Switch the laser off at the laser itself. When you connect again, PiLight turns the
+> beam off first, and again before it homes (GRBL and Marlin lasers).
+
 ## If a job stops halfway
 
 A job can stop because you pressed **Stop**, the laser raised an alarm or lost its connection, or (on USB lasers

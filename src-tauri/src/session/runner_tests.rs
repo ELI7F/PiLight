@@ -498,7 +498,7 @@ fn a_marlin_laser_is_told_apart_and_let_go() {
     assert!(over, "disconnected");
     assert!(sent.ends_with("M5\n"), "{sent}");
     assert!(console_has(&log.lock().unwrap(), "Marlin"), "and it says why");
-    assert!(!slow.0 && !slow.1.contains("M5"), "{}", slow.1);
+    assert!(!slow.0 && !slow.1.ends_with("\nM5\n"), "{}", slow.1);
 }
 
 /// The port opens, but nothing readable comes back (another baud rate, or switched off): PiLight says so, once
@@ -713,4 +713,98 @@ fn an_unanswered_job_line_stops_the_job_and_says_which() {
         tx.send(Cmd::Disconnect).unwrap();
         t.join().unwrap();
     }
+}
+
+/// GRBL on its cable, which can be pulled out and put back: the board carries on meanwhile, without restarting.
+struct Cable {
+    emu: Arc<Mutex<grbl_sim::Emulator>>,
+    out: Arc<std::sync::atomic::AtomicBool>,
+    got: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Link for Cable {
+    fn describe(&self) -> String {
+        "serial test".into()
+    }
+    fn write_all(&mut self, b: &[u8]) -> std::io::Result<()> {
+        if self.out.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        }
+        self.emu.lock().unwrap().feed(b);
+        self.got.lock().unwrap().extend_from_slice(b);
+        Ok(())
+    }
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.out.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+        let mut e = self.emu.lock().unwrap();
+        e.tick(0.02);
+        let o = e.take_output();
+        buf[..o.len()].copy_from_slice(o.as_bytes());
+        Ok(o.len())
+    }
+}
+
+/// The computer slept during a job with constant power, and after reconnecting the laser burned all the way home
+/// (PiLight#230, 2026-12-27).
+#[test]
+fn after_a_lost_connection_the_beam_is_off_before_anything_moves() {
+    for (id, known) in [("cut-off-1", true), ("", false)] {
+        let app = tauri::test::mock_app();
+        let h = app.handle().clone();
+        let log = record(&h, &["laser-console", "laser-status", "laser-alert"]);
+        let machine: Machine = serde_json::from_str(&format!(r#"{{"id":"{id}","bedW":100,"bedH":100,"maxRate":6000}}"#)).unwrap();
+        let mut emu = grbl_sim::Emulator::new(100.0, 100.0, 6000.0);
+        emu.always_homes = true;
+        let emu = Arc::new(Mutex::new(emu));
+        let connect = || {
+            let (out, got): (Arc<std::sync::atomic::AtomicBool>, Arc<Mutex<Vec<u8>>>) = Default::default();
+            let link: Box<dyn Link> = Box::new(Cable { emu: emu.clone(), out: out.clone(), got: got.clone() });
+            let (tx, rx) = channel();
+            let (h2, m) = (h.clone(), machine.clone());
+            (out, got, tx, std::thread::spawn(move || run_grbl(h2, link, m, rx, Flow::grbl())))
+        };
+        let (out, _, tx, t) = connect();
+        tx.send(Cmd::Job(["G90", "M3 S500", "G1 X60 Y60 F3000", "G1 X20 F600"].map(String::from).to_vec())).unwrap();
+        assert!(wait_for(&log, |ev| ev.iter().any(|(n, p)| n == "laser-status" && p.contains("\"Run\""))));
+        out.store(true, std::sync::atomic::Ordering::Relaxed);
+        t.join().unwrap();
+        assert!(log.lock().unwrap().iter().any(|(n, p)| n == "laser-alert" && p.contains("may still be on")));
+        // it finishes what it has, and stands there
+        emu.lock().unwrap().tick(100.0);
+        log.lock().unwrap().clear();
+
+        let (_, got, tx, t) = connect();
+        assert!(wait_for(&log, |ev| ev.iter().any(|(n, p)| n == "laser-status" && p.contains("\"Idle\""))));
+        tx.send(Cmd::Line("$H".into())).unwrap();
+        assert!(wait_for(&log, |ev| ev.iter().any(|(n, p)| n == "laser-status" && p.contains("\"mx\":0.0"))), "it homes");
+        tx.send(Cmd::Disconnect).unwrap();
+        t.join().unwrap();
+        let sent = String::from_utf8_lossy(&got.lock().unwrap()).replace('?', "");
+        let (off, home) = (sent.find("M5 S0\n").expect("M5"), sent.find("$H").unwrap());
+        assert!(off < home, "{sent:?}");
+        assert!(!known || sent.starts_with('\x18'), "reset first: {sent:?}");
+        assert!(!console_has(&log.lock().unwrap(), "error:"), "{:?}", log.lock().unwrap());
+    }
+}
+
+/// A beam on with the head still is turned off however it came about (PiLight restarted, another program).
+#[test]
+fn a_beam_found_on_is_reset_once() {
+    let app = tauri::test::mock_app();
+    let h = app.handle().clone();
+    let log = record(&h, &["laser-console"]);
+    let machine: Machine = serde_json::from_str(r#"{"bedW":100,"bedH":100}"#).unwrap();
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let says = Arc::new(Mutex::new(b"<Idle|MPos:0,0,0|FS:0,500>\r\n<Idle|MPos:0,0,0|FS:0,500>\r\n".to_vec()));
+    let wire = Scripted { sent: written.clone(), says };
+    let (tx, rx) = channel();
+    let t = std::thread::spawn(move || run_grbl(h, Box::new(wire), machine, rx, Flow::grbl()));
+    assert!(wait_for(&log, |ev| console_has(ev, "left the beam on")));
+    std::thread::sleep(Duration::from_millis(200));
+    tx.send(Cmd::Disconnect).unwrap();
+    t.join().unwrap();
+    assert_eq!(written.lock().unwrap().iter().filter(|b| **b == 0x18).count(), 1);
 }
